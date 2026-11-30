@@ -43,6 +43,8 @@ REACHING = {
     "getattr of a reaching name": ("import os\ngetattr(os, 'system')('id')", "getattr of system"),
     "the class graph": ("print(().__class__.__bases__[0].__subclasses__())", "uses .__class__"),
     "a format string reading machinery": ("print('{0.__class__}'.format(1))", "names __class__ in a string"),
+    "the socket module under it": ("import _socket", "imports _socket"),
+    "os under its own name": ("import posix\nposix.listdir('/')", "imports posix"),
     "native code": ("import ctypes\nctypes.CDLL('libc.so.6')", "imports ctypes"),
     "a pickle loaded": ("import pandas as pd\npd.read_pickle('x.pkl')", "uses .read_pickle"),
     "code that doesn't parse": ("def (:", "does not parse"),

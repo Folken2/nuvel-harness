@@ -28,6 +28,8 @@ REACHING_MODULES: frozenset[str] = frozenset(
         "imaplib", "poplib", "telnetlib", "xmlrpc", "webbrowser", "subprocess", "pty",
         "ctypes", "importlib", "builtins", "runpy", "code", "codeop", "pickle", "marshal",
         "shelve",
+        # What the modules above are built on, under their own names.
+        "_socket", "_ssl", "posix", "nt", "_posixsubprocess", "_winapi", "_ctypes", "_pickle",
     }
 )
 # Builtins that run a string as code or reach a name built at run time.
