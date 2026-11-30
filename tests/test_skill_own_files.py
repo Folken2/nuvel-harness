@@ -35,6 +35,7 @@ INSTRUCTIONS = (
     "Read reference/pricing.md before quoting, and the form in ./reference/forms/order.md.\n"
     "Checklist: [checklist](checklist.md). The logo is reference/logo.png.\n"
     "Shared policy: ../../policies/refunds.md. Not a file: reference/missing.md.\n"
+    "More forms in [reference/forms/](reference/forms/).\n"
 )
 
 
@@ -67,6 +68,7 @@ def test_a_skill_own_folder_is_served_and_cited_by_its_served_name() -> None:
     assert "the form in assets/reference/forms/order.md." in skill.instructions
     assert "[checklist](references/checklist.md)" in skill.instructions
     assert "The logo is assets/reference/logo.png." in skill.instructions
+    assert "More forms in [assets/reference/forms/](assets/reference/forms/)." in skill.instructions
 
 
 def test_shared_files_and_unknown_paths_keep_their_old_handling() -> None:
@@ -83,3 +85,14 @@ def test_the_skill_own_resources_win_over_a_file_of_the_same_served_name() -> No
 
     assert skill.resources.get_reference("checklist.md") == "as loaded"
     assert skill.resources.get_asset("reference/pricing.md") == "as loaded"
+
+
+def test_a_word_that_names_a_folder_stays_prose() -> None:
+    plugin = _plugin()
+    plugin.files["skills/quote/examples/cake.md"] = b"# Cake\n"
+    plugin.skills[0] = plugin.skills[0].model_copy(
+        update={"instructions": "Write examples like examples/cake.md, or see examples/."}
+    )
+    (skill,) = plugin_skills(plugin)
+
+    assert skill.instructions == "Write examples like assets/examples/cake.md, or see assets/examples/."

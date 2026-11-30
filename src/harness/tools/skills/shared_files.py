@@ -104,11 +104,19 @@ def with_own_files(skill: Skill, skill_dir: str, files: Mapping[str, bytes]) -> 
         kind, target = ("assets", assets) if "/" in inside else ("references", references)
         target.setdefault(inside, _text_or_bytes(content))
         served[inside] = f"{kind}/{inside}"
+        # A folder is cited too (`reference/examples/`): load_skill lists what is under it.
+        folder = posixpath.dirname(inside)
+        while folder:
+            served.setdefault(folder, f"assets/{folder}")
+            folder = posixpath.dirname(folder)
     if not served:
         return skill
 
     def cite(match: re.Match[str]) -> str:
         cited = match.group(0)
+        # A bare word is prose ("see the examples"), not a path, unless a slash follows it.
+        if not ("/" in cited or "." in cited or match.string.startswith("/", match.end())):
+            return cited
         return served.get(posixpath.normpath(cited), cited)
 
     return skill.model_copy(
