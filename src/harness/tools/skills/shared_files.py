@@ -13,6 +13,11 @@ rewritten to cite that name:
 
 Shared means a file in a top-level folder that isn't hidden, a skills folder or another
 part of the plugin (commands, agents, hooks). A skill's own file of the same name wins.
+
+A skill's own files outside those three folders are out of reach the same way: Claude's
+skills keep notes in ``reference/`` or beside SKILL.md (``forms.md``) and cite them from
+the skill's folder. ``with_own_files`` serves ``<folder>/x`` as ``assets/<folder>/x`` and
+a file beside SKILL.md as ``references/<name>``, and rewrites the text's citations.
 """
 
 from __future__ import annotations
@@ -25,6 +30,10 @@ from google.adk.skills import Resources, Script, Skill
 
 # A path that climbs out of the skill's folder, as SKILL.md cites it.
 _CLIMBING_PATH = re.compile(r"(?:\.\./)+[A-Za-z0-9_][A-Za-z0-9_./-]*[A-Za-z0-9_]")
+# A path inside the skill's folder, as SKILL.md cites it: not the tail of a longer path.
+_OWN_PATH = re.compile(r"(?<![A-Za-z0-9_./-])(?:\./)?[A-Za-z0-9_][A-Za-z0-9_./-]*[A-Za-z0-9_]")
+_SERVED_DIRS = ("references", "assets", "scripts")
+_SKILL_FILE = "SKILL.md"
 
 
 def shared_files(files: Mapping[str, bytes], part_dirs: tuple[str, ...]) -> dict[str, bytes]:
@@ -40,7 +49,7 @@ def shared_files(files: Mapping[str, bytes], part_dirs: tuple[str, ...]) -> dict
 def resource_path(path: str) -> str:
     """The name a shared file has among a skill's resources."""
     top, rest = path.split("/", 1)
-    if top in ("references", "scripts", "assets"):
+    if top in _SERVED_DIRS:
         return path
     return f"assets/{top}/{rest}"
 
@@ -75,6 +84,45 @@ def with_shared_files(skill: Skill, skill_dir: str, shared: Mapping[str, bytes])
         update={
             "instructions": _CLIMBING_PATH.sub(cite, skill.instructions),
             "resources": Resources(references=references, assets=assets, scripts=scripts),
+        }
+    )
+
+
+def with_own_files(skill: Skill, skill_dir: str, files: Mapping[str, bytes]) -> Skill:
+    """The skill with its own files outside the folders ADK serves among its resources,
+    and its text citing them there. A resource the skill already has keeps its content."""
+    prefix = f"{skill_dir}/"
+    references = dict(skill.resources.references)
+    assets = dict(skill.resources.assets)
+    served: dict[str, str] = {}
+    for path, content in files.items():
+        if not path.startswith(prefix):
+            continue
+        inside = path[len(prefix) :]
+        if inside == _SKILL_FILE or inside.startswith(".") or inside.split("/", 1)[0] in _SERVED_DIRS:
+            continue
+        kind, target = ("assets", assets) if "/" in inside else ("references", references)
+        target.setdefault(inside, _text_or_bytes(content))
+        served[inside] = f"{kind}/{inside}"
+        # A folder is cited too (`reference/examples/`), so the model asks under the served prefix.
+        folder = posixpath.dirname(inside)
+        while folder:
+            served.setdefault(folder, f"assets/{folder}")
+            folder = posixpath.dirname(folder)
+    if not served:
+        return skill
+
+    def cite(match: re.Match[str]) -> str:
+        cited = match.group(0)
+        # A bare word is prose ("see the examples"), not a path, unless a slash follows it.
+        if not ("/" in cited or "." in cited or match.string.startswith("/", match.end())):
+            return cited
+        return served.get(posixpath.normpath(cited), cited)
+
+    return skill.model_copy(
+        update={
+            "instructions": _OWN_PATH.sub(cite, skill.instructions),
+            "resources": Resources(references=references, assets=assets, scripts=skill.resources.scripts),
         }
     )
 
