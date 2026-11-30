@@ -1,8 +1,8 @@
 """A turn's skills: those of the plugins installed and pinned for this person.
 
 ADK's ``SkillRegistry`` interface over the plugins the loader read for the turn
-(``library/turn_plugins.py``). Each skill carries its plugin's shared files
-(``shared_files.py``). Two plugins with a skill of the same name: the first one named
+(``library/turn_plugins.py``). Each skill carries its own files outside the folders ADK
+serves, and its plugin's shared files (``shared_files.py``). Two plugins with a skill of the same name: the first one named
 keeps it, and the other's is left out with a warning, since the model loads skills by
 name.
 
@@ -21,7 +21,7 @@ from collections.abc import Iterable
 from google.adk.skills import Frontmatter, Skill, SkillRegistry
 
 from ..plugin_source import SKILL_FILE, Plugin
-from .shared_files import shared_files, with_shared_files
+from .shared_files import shared_files, with_own_files, with_shared_files
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,9 @@ def plugin_skills(plugin: Plugin) -> list[Skill]:
             (f"{d}/{skill.name}" for d in m.skill_dirs if f"{d}/{skill.name}/{SKILL_FILE}" in plugin.files),
             None,
         )
-        found.append(skill if skill_dir is None else with_shared_files(skill, skill_dir, shared))
+        if skill_dir is not None:
+            skill = with_shared_files(with_own_files(skill, skill_dir, plugin.files), skill_dir, shared)
+        found.append(skill)
     return found
 
 
