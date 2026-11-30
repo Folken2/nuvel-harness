@@ -2,7 +2,7 @@
 
 from .actions import AGENT, Action, ActionReader, Router, own_name
 from .authorisation import AUTHORISED, authorisation_state, person_messages
-from .gate import NOT_ASKED_FOR_REASON, ApprovalGate, ClassifierFor
+from .gate import NOT_ASKED_FOR_REASON, ApprovalGate, ClassifierFor, QuestionFor
 from .policy import CHANGES_REASON, Policy, REACHES_OUT_REASON, Verdict, WRITES, words
 from .provenance import read_outside_since_person
 from .settings import ApprovalSettings, MODES
@@ -18,12 +18,14 @@ __all__ = [
     "CHANGES_REASON",
     "ClassifierFor",
     "code_check",
+    "code_signs",
     "MODES",
     "NOT_ASKED_FOR_REASON",
     "own_name",
     "person_messages",
     "Policy",
     "REACHES_OUT_REASON",
+    "QuestionFor",
     "read_outside_since_person",
     "Router",
     "Verdict",

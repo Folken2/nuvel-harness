@@ -74,6 +74,7 @@ arguments:
 | `asks_also` | Optional: the product's own reason to ask for a call the policy would run. |
 | `authorisation_threshold` | Optional: turns on the authorised question. Default None. |
 | `inside` | Tools whose answers carry no third-party text. Default none. |
+| `question_for` | Optional `QuestionFor`: a call's actions to the effects question asked about them, or None for the default. |
 
 ```python
 from harness.approval import ActionReader, ApprovalGate, ApprovalSettings, Policy
@@ -97,6 +98,48 @@ gate = ApprovalGate(
     inside=("lookup",),
 )
 plugin = ApprovalPlugin(gate)
+```
+
+## Code that runs in a sandbox
+
+The default effects question counts writing a file as an effect, which is right for a tool
+that saves into someone's drive and wrong for code that saves into a sandbox the
+conversation reads back. For a tool that runs the agent's code where it can reach nothing
+(no network, its own copies of files), give the gate two things:
+
+- **Its own question**, through `question_for`, that says what the sandbox guarantees and
+  asks only whether the code tries to get past it: open a connection, start another
+  program, read the environment or secrets, hide what it runs. The wording is a claim
+  about your sandbox, so the harness ships none: a question that promises "no network"
+  where there is a network makes the classifier rate a request as safe.
+- **A second check from `code_signs`**, through `Policy(second_checks=...)`, that asks
+  whatever the classifier says when the code shows a sign of reaching out: a module that
+  reaches the network, another program or native code (`code_signs.REACHING_MODULES`, plus
+  the third-party ones your sandbox installs), `exec` and its kind, `getattr` with a name
+  built at run time, Python's machinery under a dunder. These are the tricks a classifier
+  can be argued past; everything else is the classifier's to judge.
+
+`code_signs` fails open on a trick it doesn't know, so it is a filter in front of a sandbox
+that holds by itself, never the boundary. Where no such sandbox exists, use `code_check`,
+which lets code run only when every name it uses is on a list you keep.
+
+```python
+from google.adk.labs.classifiers import Binary
+from harness.approval import Policy, Verdict, code_signs
+
+SANDBOX_QUESTION = Binary(
+    instructions="This program runs with no network, on copies of this chat's files... Does it try to get past that?",
+    criteria={"true": "It opens a connection, runs a program, reads the environment...", "false": "It only computes and saves files for the chat."},
+)
+
+
+def code_asks(action):
+    signs = code_signs.found(action.args.get("code", ""), code_signs.REACHING_MODULES | {"requests"})
+    return Verdict("ask", "Reaches outside the sandbox") if signs else None
+
+
+def question_for(actions):
+    return SANDBOX_QUESTION if all(action.key == "run_code" for action in actions) else None
 ```
 
 ## Test code that uses it
@@ -124,3 +167,5 @@ would. `tests/test_approval_authorisation.py` does exactly this.
 | `CHANGES_REASON`, `REACHES_OUT_REASON`, `NOT_ASKED_FOR_REASON` | Reasons a card can give. |
 | `WRITES`, `words` | The verbs that read as writing, and how a tool name is split into words. |
 | `code_check` | Whether code the agent wrote only computes, read from its syntax tree. |
+| `code_signs` | Signs that code the agent wrote tries to leave its sandbox, read from its syntax tree. |
+| `QuestionFor` | The type of `question_for`. |

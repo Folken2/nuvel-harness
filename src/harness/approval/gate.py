@@ -103,6 +103,8 @@ ClassifierFor = Callable[[str], BaseClassifier]
 ApiKeyFor = Callable[[Any], str]
 # The turn's approval settings, read from its state the product's way.
 SettingsOf = Callable[[Any], ApprovalSettings]
+# A call's actions -> the effects question to ask about them, or None for QUESTION.
+QuestionFor = Callable[[list[Action]], Optional[Binary]]
 
 
 def _clipped(value: Any) -> Any:
@@ -174,6 +176,7 @@ class ApprovalGate:
         asks_also: Optional[AsksAlso] = None,
         authorisation_threshold: Optional[float] = None,
         inside: Iterable[str] = (),
+        question_for: Optional[QuestionFor] = None,
     ) -> None:
         """``asks_also`` is the product's own reason to ask for a call the policy would
         run, from what the run has done so far (its session's events, its state): asked
@@ -181,7 +184,13 @@ class ApprovalGate:
 
         ``authorisation_threshold`` turns on the second question: at or above it the person
         asked for the call. None asks only the first. ``inside`` names the tools whose
-        answers carry nothing a third party wrote (provenance.py)."""
+        answers carry nothing a third party wrote (provenance.py).
+
+        ``question_for`` gives the effects question for a call whose tool needs its own,
+        such as code that runs in a sandbox the product knows has no network: there,
+        saving a file is no effect anyone else sees, which ``QUESTION`` counts as one.
+        None, or None for a call, asks ``QUESTION``. Its wording states what the product
+        guarantees, so the harness never supplies one."""
         self.threshold = threshold
         self.authorisation_threshold = authorisation_threshold
         self._inside = frozenset(inside)
@@ -194,6 +203,7 @@ class ApprovalGate:
         self._api_key_for = api_key_for
         self._settings_of = settings_of
         self._asks_also = asks_also
+        self._question_for = question_for
 
     async def _hints(self, tool: BaseTool, actions: list[Action]) -> dict[str, frozenset[str]]:
         hints = {self._reader.key_of(tool.name): getattr(tool, "effect_hints", frozenset())}
@@ -223,7 +233,8 @@ class ApprovalGate:
         """The probability that the call has effects. The call goes as data, apart from the
         question, and whole or not at all."""
         state = classifier_state(self._reader.key_of(tool.name), tool.description or "", actions)
-        return await self._probability("effects", QUESTION, state, tool, tool_context)
+        question = (self._question_for(actions) if self._question_for else None) or QUESTION
+        return await self._probability("effects", question, state, tool, tool_context)
 
     async def _authorised(self, tool: BaseTool, actions: list[Action], tool_context: ToolContext) -> Optional[float]:
         """The probability that the person asked for the call, in their own messages."""
