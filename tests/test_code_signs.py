@@ -48,6 +48,17 @@ REACHING = {
     "native code": ("import ctypes\nctypes.CDLL('libc.so.6')", "imports ctypes"),
     "a pickle loaded": ("import pandas as pd\npd.read_pickle('x.pkl')", "uses .read_pickle"),
     "code that doesn't parse": ("def (:", "does not parse"),
+    "a process module held by another": ("import pandas\npandas.io.common.subprocess.run(['x'])", "uses .subprocess"),
+    "every module by name": ("import sys\nsys.modules['subprocess'].run(['x'])", "uses .modules"),
+    "a name followed at run time": ("import operator\noperator.attrgetter('os.system')", "uses .attrgetter"),
+    "a code object built": ("import types\ntypes.CodeType", "uses .CodeType"),
+    "a string evaluated as Python": ("import sympy\nsympy.sympify('x + 1')", "uses .sympify"),
+    "an array loaded with pickles": ("import numpy as np\nnp.load('x.npy', allow_pickle=True)", "passes allow_pickle"),
+    "an array loaded with pickles by position": ("import numpy as np\nnp.load('x.npy', None, True)", "load with arguments that may unpickle"),
+    "an array loaded with pickles from a dict": ("import numpy as np\nnp.load('x.npy', **{'allow_pickle': True})", "names allow_pickle"),
+    "a file opener that fetches": ("import numpy as np\nnp.lib.npyio.DataSource().open('x')", "uses .DataSource"),
+    "a dunder spelled at run time": ("s = '{0.' + '_' * 2 + 'class' + '_' * 2 + '}'\ns.format(1)", "builds a dunder at run time"),
+    "a pattern reading machinery": ("match f:\n    case object(__globals__=g):\n        pass", "matches .__globals__"),
 }
 
 
