@@ -104,7 +104,7 @@ def with_own_files(skill: Skill, skill_dir: str, files: Mapping[str, bytes]) -> 
         kind, target = ("assets", assets) if "/" in inside else ("references", references)
         target.setdefault(inside, _text_or_bytes(content))
         served[inside] = f"{kind}/{inside}"
-        # A folder is cited too (`reference/examples/`): load_skill lists what is under it.
+        # A folder is cited too (`reference/examples/`), so the model asks under the served prefix.
         folder = posixpath.dirname(inside)
         while folder:
             served.setdefault(folder, f"assets/{folder}")
