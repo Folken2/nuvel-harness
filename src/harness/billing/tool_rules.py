@@ -5,8 +5,9 @@ daily or monthly period. A call's cost is the increase in the subject's bill it
 causes: billable units are the units used so far in the period, minus the free
 allowance, never below 0.
 
-The only rule this product can reach today is web search through the router,
-priced per call at the rate the catalogue lists for the model that ran it.
+Web search through the router is priced per call at the rate the catalogue lists
+for the model that ran it. Any other tool's rule is the product's, read through
+``Prices.tool_rule``.
 """
 
 from __future__ import annotations
