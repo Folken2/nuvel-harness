@@ -10,16 +10,18 @@ writes.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from ..billing.pricing import ZERO
+from ..billing.pricing import UNKNOWN, ZERO
 from ..billing.tool_rules import ToolRule, fallback_web_search_rate, period_start, router_web_search_rule
 from .context import OpenTool, RunLedger, current_run_ledger
 from .entries import ServedModel, served_model
 from .registry import REGISTRY
+from .stores import ToolRules
 from .tool_entries import (
     ToolPriced,
     billing_subject,
@@ -33,7 +35,11 @@ from .tool_entries import (
 from .tool_identity import ToolIdentity, hosted_web_search, identify, namespace_of
 from .writer import LedgerWriter, current_writer
 
+logger = logging.getLogger(__name__)
+
 TOOL_ERROR = "TOOL_ERROR"
+# The meter named when a tool's price rule couldn't be read.
+MISSING_TOOL_RULE = "toolRule"
 UNKNOWN_TOOL = "UNKNOWN_TOOL"
 
 
@@ -62,9 +68,31 @@ def _grouping_model(run: RunLedger) -> ServedModel:
     return served_model(None, run.requested_model)
 
 
-def rule_for(identity: ToolIdentity) -> Optional[ToolRule]:
-    """The price rule of a tool the agent called. None of them has one today."""
-    return None
+class RuleUnreadable(Exception):
+    """The product's price rules couldn't be read for this call."""
+
+
+async def rule_for(writer: LedgerWriter, identity: ToolIdentity, at: datetime) -> Optional[ToolRule]:
+    """The price rule the product set for a tool the agent called; None with none.
+
+    None as well when the product's prices have no ``tool_rule`` (``stores.ToolRules``).
+    Raises ``RuleUnreadable`` when the product's rules can't be read, so the call is
+    flagged as unpriced rather than booked as free (``unreadable_rule``).
+    """
+    if not isinstance(writer.catalogue, ToolRules):
+        return None
+    try:
+        rule = await writer.catalogue.tool_rule(identity.billing_sku, at)
+    except Exception as error:  # noqa: BLE001 - any failure to read is the same to the call
+        logger.exception("ledger: can't read the price rule of %s", identity.billing_sku)
+        raise RuleUnreadable(identity.billing_sku) from error
+    return rule if rule is not None and rule.applies(at) else None
+
+
+def unreadable_rule() -> ToolPriced:
+    """A call whose rule couldn't be read: cost 0, source unknown, flagged as missing a
+    price, so spend shows it as unresolved instead of free. The row is still written."""
+    return ToolPriced(cost_usd=ZERO, source=UNKNOWN, pricing_missing=True, missing=(MISSING_TOOL_RULE,))
 
 
 def begin(tool: Any, call_id: Optional[str]) -> None:
@@ -131,12 +159,16 @@ def _settle(call_id: Optional[str], status: str, error_code: Optional[str], erro
     if open_tool is None:
         return
     duration = int((time.monotonic() - open_tool.started) * 1000)
-    rule = rule_for(open_tool.identity)
     subject = billing_subject(run.context)
+    at = datetime.now(timezone.utc)
 
     async def values() -> dict[str, Any]:
-        before = await _units_before(writer, rule, subject)
-        priced = price_tool(rule, units_before=before)
+        try:
+            rule = await rule_for(writer, open_tool.identity, at)
+        except RuleUnreadable:
+            rule, priced = None, unreadable_rule()
+        else:
+            priced = price_tool(rule, units_before=await _units_before(writer, rule, subject, at))
         return tool_settled_values(
             priced=priced,
             status=status,
@@ -151,12 +183,14 @@ def _settle(call_id: Optional[str], status: str, error_code: Optional[str], erro
     writer.settle(run, open_tool.key, values, on_recorded=run.announce_recorded, announce_free=False)
 
 
-async def _units_before(writer: LedgerWriter, rule: Optional[ToolRule], subject: str) -> Decimal:
+async def _units_before(
+    writer: LedgerWriter, rule: Optional[ToolRule], subject: str, at: Optional[datetime] = None
+) -> Decimal:
     """Units the subject already used this period, read only when the rule's cost depends on them."""
     if rule is None or not rule.needs_history():
         return ZERO
     return await writer.store.units_used(
-        sku=rule.sku, subject=subject, since=period_start(rule, datetime.now(timezone.utc))
+        sku=rule.sku, subject=subject, since=period_start(rule, at or datetime.now(timezone.utc))
     )
 
 

@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any, Optional, Protocol, runtime_checkable
 
 from ..billing.pricing import FallbackRates, Rates
+from ..billing.tool_rules import ToolRule
 
 # The operation kinds that are calls to a model, which is what gets estimated when one
 # is left open (stale.py).
@@ -45,7 +46,8 @@ class Store(Protocol):
     async def close_background(self, interaction_id: str, status: str) -> None: ...
 
     async def units_used(self, *, sku: str, subject: str, since: datetime) -> Decimal:
-        """Units a subject's settled calls of ``sku`` used since ``since``."""
+        """Units a subject's settled calls billed under ``sku`` used since ``since``: calls
+        whose own sku it is, and calls a rule of that sku priced (``settlement.rule``)."""
         ...
 
 
@@ -67,4 +69,20 @@ class Prices(Protocol):
 
     async def highest_web_search_rate(self) -> Optional[Decimal]:
         """The highest listed price of a hosted web search."""
+        ...
+
+
+@runtime_checkable
+class ToolRules(Protocol):
+    """Optional beside ``Prices``: the product's price rules for the tools an agent calls.
+
+    A product whose prices don't have it prices every tool call at 0, source ``free``.
+    """
+
+    async def tool_rule(self, sku: str, at: datetime) -> Optional[ToolRule]:
+        """The price rule for a tool call's billing sku at ``at``; None when it has none.
+
+        A rule may cover several skus (all of one app's tools, say): its ``sku`` is what
+        the subject's units are counted under, through ``Store.units_used``.
+        """
         ...
