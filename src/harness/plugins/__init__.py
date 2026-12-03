@@ -11,6 +11,7 @@ from .mcp_app_pages import McpAppPagesPlugin
 from .old_results import OldResultsPlugin
 from .plan_field import PlanFieldPlugin
 from .prefix_watch import PrefixWatchPlugin
+from .progress_reminder import ProgressReminderPlugin
 from .steering import SteeringPlugin
 from .timing import TurnTimingPlugin
 from .tool_ledger import ToolLedgerPlugin
@@ -30,6 +31,7 @@ __all__ = [
     "OldResultsPlugin",
     "PlanFieldPlugin",
     "PrefixWatchPlugin",
+    "ProgressReminderPlugin",
     "RunCosts",
     "RunLimits",
     "SteeringPlugin",
