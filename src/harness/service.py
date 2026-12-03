@@ -29,7 +29,7 @@ from .runs.registry import RunRegistry
 from .runs.routes import add_run_routes
 from .runs.tasks import TaskBoard
 
-__all__ = ["ServiceOptions", "Stores", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
+__all__ = ["Service", "ServiceOptions", "Stores", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
 
 
 def asyncpg_uri(uri: str) -> str:

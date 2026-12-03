@@ -10,6 +10,7 @@ __all__ = [
     "HandedBack",
     "loop_guard",
     "LoopSettings",
+    "run_scope",
     "RunRegistry",
     "TaskBoard",
     "tasks",

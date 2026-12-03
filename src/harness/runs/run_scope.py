@@ -22,6 +22,9 @@ _scope: contextvars.ContextVar[RunScope | None] = contextvars.ContextVar(
 )
 
 
+__all__ = ["current_run_scope", "reset_run_scope", "RunScope", "ScopedTask", "ScopedTasks", "set_run_scope"]
+
+
 class ScopedTask(Protocol):
     """A background task, as the tool that started or asked about it reads it."""
 

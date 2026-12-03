@@ -14,7 +14,25 @@ from __future__ import annotations
 
 from typing import Optional
 
-__all__ = ["COST_USD", "RESPONSE_ID", "ROUTED_MODEL", "TASK_MARK", "WEB_SEARCHES", "use_namespace"]
+# The names a client reads too. Each resolves through ``__getattr__`` when it is read, so
+# ``from harness.wire_names import PAUSED`` works once the namespace is said.
+__all__ = [
+    "COST_USD",
+    "INTERRUPTED",
+    "MESSAGE_ID",
+    "PAUSED",
+    "REGENERATE",
+    "RESPONSE_ID",
+    "ROUTED_MODEL",
+    "RUN_FRAME",
+    "STEER_FRAME",
+    "STEER_ID",
+    "TASK_FRAME",
+    "TASK_MARK",
+    "USAGE_FRAME",
+    "use_namespace",
+    "WEB_SEARCHES",
+]
 
 _namespace: Optional[str] = None
 

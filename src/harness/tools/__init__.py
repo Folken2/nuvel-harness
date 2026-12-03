@@ -1,7 +1,7 @@
 """What the product may import from this package: the names in ``__all__``."""
 
 from .ask import ask_tools
-from .consult import Advisor, AdvisorToolset, ConsultHooks, ConsultSettings, Settle, usage_metadata
+from .consult import Advisor, AdvisorToolset, ConsultHooks, ConsultSettings, MeteredCall, Route, Settle, usage_metadata
 from .described import DescribedTool
 from .not_in_task import NotInTaskToolset
 from .plan import plan_tools, todo_list
@@ -18,10 +18,12 @@ __all__ = [
     "DescribedTool",
     "gateway",
     "mcp_apps",
+    "MeteredCall",
     "NotInTaskToolset",
     "plan_tools",
     "plugin_connectors",
     "PluginSource",
+    "Route",
     "Settle",
     "skills",
     "task_tools",

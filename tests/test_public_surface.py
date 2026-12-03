@@ -144,3 +144,13 @@ def test_every_harness_module_imports_first():
         [sys.executable, "-c", _EACH_ALONE, *names], capture_output=True, text=True, timeout=600
     )
     assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-2000:]
+
+
+def test_a_client_read_wire_name_imports_by_name():
+    """The names a client reads are listed, and each resolves under the namespace when read."""
+    from harness import wire_names
+    from harness.wire_names import PAUSED, TASK_FRAME
+
+    assert {"PAUSED", "RUN_FRAME", "STEER_FRAME", "TASK_FRAME", "USAGE_FRAME"} <= set(wire_names.__all__)
+    assert PAUSED == wire_names.all_names()["PAUSED"]
+    assert TASK_FRAME == wire_names.all_names()["TASK_FRAME"]

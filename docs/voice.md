@@ -118,6 +118,7 @@ passed as `on_usage`. No network, no model. The harness has no test file for thi
 | `DEFAULT_RATE` | 16000: the PCM rate assumed until a blob's mime type says otherwise. |
 | `EndpointSettings` | Loudness thresholds and timings for finding utterances. |
 | `SentenceTTS` | ADK `LiveEgress` that speaks a streamed reply one sentence per call. |
+| `AudioUsage` | One call's cost: its kind, model, provider cost and seconds or characters. |
 | `UsageSink` | `Callable[[AudioUsage], None]`: where each call's cost goes. |
 | `UsageTally` | A sink that adds up one request's calls. |
 | `pcm` | Submodule: `pcm.rate_of(mime_type, default)` and `pcm.duration_seconds(pcm, rate)`. |

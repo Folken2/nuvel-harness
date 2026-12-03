@@ -18,10 +18,9 @@ The harness owns no database and defines no table. `connect(store, catalogue)` h
 objects the product writes:
 
 - a **store**, with `start`, `settle`, `stale_operations`, `close_stale_interactions`,
-  `open_background`, `close_background` and `units_used` (the `Store` protocol in
-  `src/harness/ledger/stores.py`);
+  `open_background`, `close_background` and `units_used` (`harness.ledger.Store`);
 - a **catalogue** of prices, with `rates`, `fallback_rates`, `web_search_rate` and
-  `highest_web_search_rate` (the `Prices` protocol there).
+  `highest_web_search_rate` (`harness.ledger.Prices`).
 
 Each write is a plain `dict` whose keys are meant to be the product's column names. Rows are
 operations under an interaction: the interaction is the turn (or a background task), opened by
