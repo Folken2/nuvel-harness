@@ -28,7 +28,7 @@ dependencies = [
     "litellm>=1.108.3,<2",
     # Below 2: mcp 2 moves its HTTP client to httpx2, which the address-checked
     # transport for MCP servers (tools/user_tools/mcp_address.py) doesn't wrap yet.
-    "mcp>=1.27,<2",
+    "mcp>=1.27,<3",
     "fastapi>=0.141",
     "starlette>=1.10,<2",
     "pydantic>=2.12,<3",
