@@ -30,6 +30,9 @@ class TaskProgress:
     # The call the task stopped at and handed back to its parent (./hand_back.py): its
     # tool and arguments, as its model made it. Only the first.
     handed_back: tuple[str, dict[str, Any]] | None = None
+    # The tools whose answers the task has read, by name, the agent's own notes aside: what
+    # its report may carry, which the parent's approval gate weighs (runs/steering.py).
+    read_from: set[str] = field(default_factory=set)
     # The task's model calls by id, while their answers may still be a hand-back.
     _calls: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict, repr=False)
 
@@ -59,6 +62,7 @@ class TaskProgress:
                 self._remember(calls)
         self._take_handed_back(answered)
         if answered:
+            self.read_from.update(str(p["functionResponse"].get("name") or "") for p in answered)
             self.steps += len(answered)
             self.activity = None
         text = "".join(

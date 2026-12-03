@@ -7,7 +7,10 @@ a second writer would race it.
 
 Each message becomes an ordinary person's event of the same invocation, tagged with
 the web app's id for it, so the next steps, the next turns and a reload all see it
-where it went in. The frame a run sends when it takes one tells the web app which
+where it went in. A message the run put in itself, such as a background task's report,
+is marked as the run's: it shows where it went in, but it isn't the person's words, and
+it names the tools whose answers it was built from, so the approval gate can weigh it
+as the outside content it may carry (approval/provenance.py). The frame a run sends when it takes one tells the web app which
 messages went in: one that's still in the inbox when the run ends never did, and the
 web app's queue still has it.
 """
@@ -40,10 +43,14 @@ _inbox: contextvars.ContextVar[RunInbox | None] = contextvars.ContextVar(
 
 @dataclass(frozen=True)
 class Steer:
-    """One message, under the id the web app's queue knows it by."""
+    """One message, under the id the web app's queue knows it by. ``from_run`` when the
+    run wrote it rather than the person, with ``read_from``, the tools whose answers it
+    was made from."""
 
     id: str
     text: str
+    from_run: bool = False
+    read_from: tuple[str, ...] = ()
 
 
 class RunInbox:
@@ -97,11 +104,35 @@ def steer_event(steer: Steer, invocation_id: str, last_event: Event | None) -> E
         invocation_id=invocation_id,
         author="user",
         content=types.Content(role="user", parts=[types.Part(text=steer.text)]),
-        custom_metadata={wire_names.STEER_ID: steer.id},
+        custom_metadata=_metadata(steer),
     )
     if last_event is not None:
         event.timestamp = last_event.timestamp + AFTER_LAST_EVENT_SECONDS
     return event
+
+
+def _metadata(steer: Steer) -> dict[str, object]:
+    metadata: dict[str, object] = {wire_names.STEER_ID: steer.id}
+    if steer.from_run:
+        metadata[wire_names.FROM_RUN] = True
+        metadata[wire_names.READ_FROM] = list(steer.read_from)
+    return metadata
+
+
+def is_run_written(event: Event) -> bool:
+    """A message the run put into its own turn, such as a task's report: not the person's."""
+    return bool((event.custom_metadata or {}).get(wire_names.FROM_RUN))
+
+
+def read_from(event: Event) -> tuple[str, ...]:
+    """The tools whose answers a message the run wrote was made from; none for the person's."""
+    if not is_run_written(event):
+        return ()
+    names = (event.custom_metadata or {}).get(wire_names.READ_FROM)
+    if not isinstance(names, list):
+        # Marked as the run's with no account of what it read: say it read something.
+        return ("",)
+    return tuple(name for name in names if isinstance(name, str))
 
 
 async def write_steers(

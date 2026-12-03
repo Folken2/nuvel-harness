@@ -46,6 +46,11 @@ _NAMES: dict[str, tuple[str, str]] = {
     # On a user-role message the agent wrote into the history itself, such as the
     # conversation's file list (files/file_list.py): not the person's words.
     "OWN_MESSAGE": (_METADATA, "own_message"),
+    # On a message a run put into its own turn, such as a task's report (runs/steering.py):
+    # shown where it went in, but not the person's words; and the tools whose answers it
+    # was built from, which the approval gate weighs as outside content.
+    "FROM_RUN": (_METADATA, "from_run"),
+    "READ_FROM": (_METADATA, "read_from"),
     # In a confirmation's payload when the person answered something else (approval/).
     "NOT_DECIDED": (_METADATA, "not_decided"),
     # Frames: how a run ended, a message it took, a background task's progress, and that

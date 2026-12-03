@@ -33,7 +33,9 @@ from harness.runs.hand_back import (
 from harness.runs.registry import Run, RunKey, RunStatus
 from harness.runs.resume import CONFIRMATION_CALL
 from harness.runs.run_scope import RunScope, reset_run_scope, set_run_scope
+from harness.runs.steering import Steer, is_run_written, read_from, steer_event, steer_id_of
 from harness.runs.task_progress import TaskProgress
+from harness.replies.agent_note import NOTE_CALL
 
 APP = "probe"
 USER = "alice"
@@ -404,6 +406,43 @@ def test_a_task_that_handed_nothing_back_reads_as_before():
         assert task.view() == {"task_id": "t1", "description": "Tell Ana", "status": "finished", "steps": 1, "result": "Sent."}
         assert "stopped before" not in task.report()
         assert board.take_handed_back((APP, USER, SESSION), lambda _tool: True) is None
+
+    asyncio.run(scenario())
+
+
+def test_a_tasks_report_reaches_its_parent_marked_with_the_tools_it_read():
+    async def scenario():
+        registry = RunRegistry()
+        parent: RunKey = (APP, USER, SESSION)
+        parent_run = registry.reserve(parent)
+        board = TaskBoard(registry, max_running=3)
+        run = Run(id="r1")
+        task = board.adopt((APP, USER, "s1:t1"), run, {"id": "t1", "parent": SESSION, "description": "Look it up"})
+        assert task is not None
+        frames = [
+            _event("probe", _call("c1", "fetch_page", {})),
+            _event("probe", _response("c1", "fetch_page", {"text": "a page"})),
+            _event("probe", _call("c2", "lookup", {})),
+            _event("probe", _response("c2", "lookup", {"ok": True})),
+            _event("probe", _call("n1", NOTE_CALL, {})),
+            _event("probe", _response("n1", NOTE_CALL, {})),
+            _event("probe", types.Part(text="Found it.")),
+        ]
+        for frame in frames:
+            run.add_frame(frame)
+        run.end(RunStatus.FINISHED)
+        await asyncio.wait_for(task.done.wait(), 1)
+        [steer] = parent_run.inbox.take()
+        assert steer.id == "task-t1" and steer.from_run
+        # The agent's own note is no read; the order is the names', not the calls'.
+        assert steer.read_from == ("fetch_page", "lookup")
+
+        event = steer_event(steer, "inv", None)
+        assert is_run_written(event) and read_from(event) == ("fetch_page", "lookup")
+        assert steer_id_of(event) == "task-t1"
+        # The person's own message carries neither mark.
+        own = steer_event(Steer(id="m1", text="hi"), "inv", None)
+        assert not is_run_written(own) and read_from(own) == ()
 
     asyncio.run(scenario())
 
