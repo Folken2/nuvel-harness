@@ -47,8 +47,8 @@ The gate can ask two questions about a call, each answered by a classifier:
   denied and the task says in its report what it would have done. With `hand_back=True` the
   task stops there and the call goes back to the run that started it ([runs](runs.md)). There
   the call asks whatever the policy says (reason `harness.runs.hand_back.HANDED_BACK_REASON`), unless the mode is
-  `off` or the person has allowed every action of it, for good or in this conversation: what
-  the task read may be what led to the call, but a standing answer is the person's own. Nothing is approved because the task asked for it. The mark that says a call
+  `off` or the person has allowed every action of it for good: what the task read may be what
+  led to the call, so an allowance for this conversation doesn't skip the question. Nothing is approved because the task asked for it. The mark that says a call
   was handed back (its id) only ever makes the gate ask.
 
 ## Answer scopes
@@ -70,9 +70,10 @@ for a conversation or for good, and handing it in with each turn, is the product
 - **Actions that send, delete or pay ask every time in a conversation**, unless the product
   sets `here_covers_always_ask=True`: these are the ones a planted instruction most wants to
   repeat. An allowance for good covers them, as it always has.
-- **It counts as the person's own standing answer** wherever the gate asks whether the person
-  has allowed a call: the product's `asks_also` is skipped for it, and a call a task handed
-  back runs without asking (in each case only where the allowance covers every action).
+- **It answers the policy's question only.** An allowance for good also skips the product's
+  `asks_also` (for example "ask after the run read outside content") and a handed-back call's
+  question; an allowance for this conversation skips neither. It is a lighter answer, and what
+  the run read after it was given may be what led to the call.
 
 ## What it costs
 

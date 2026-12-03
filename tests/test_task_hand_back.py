@@ -19,6 +19,7 @@ from google.genai import types
 from harness import wire_names
 from harness.approval import Action, ActionReader, Allowance, ApprovalGate, ApprovalSettings, Policy
 from harness.approval.gate import IN_TASK_NOTE
+from harness.approval.policy import Verdict
 from harness.plugins import HandBackPlugin
 from harness.plugins.approval import ApprovalPlugin
 from harness.runs import HandedBack, RunRegistry, TaskBoard
@@ -83,7 +84,12 @@ async def _no_hints(_actions: list[Action]) -> dict[str, frozenset[str]]:
     return {}
 
 
-def _gate(*, hand_back: bool, settings: ApprovalSettings | None = None) -> ApprovalGate:
+def _gate(
+    *,
+    hand_back: bool,
+    settings: ApprovalSettings | None = None,
+    asks_also: Callable[[list[Action], object], Verdict | None] | None = None,
+) -> ApprovalGate:
     # send_note sends: the policy always asks. lookup is read only.
     return ApprovalGate(
         threshold=0.5,
@@ -94,6 +100,7 @@ def _gate(*, hand_back: bool, settings: ApprovalSettings | None = None) -> Appro
         api_key_for=lambda _state: "",
         settings_of=lambda _state: settings or ApprovalSettings(),
         hand_back=hand_back,
+        asks_also=asks_also,  # type: ignore[arg-type]
     )
 
 
@@ -295,8 +302,6 @@ def test_a_handed_back_call_asks_even_where_the_policy_would_run_it_unless_alway
         for settings in (
             ApprovalSettings(allowed=frozenset({"send_note"})),
             ApprovalSettings(mode="off"),
-            # Allowed in this conversation, where the product lets that cover a send.
-            ApprovalSettings(allowed_here=frozenset({Allowance("send_note")}), here_covers_always_ask=True),
         ):
             probe = Probe([], _gate(hand_back=True, settings=settings), hand_back_plugin=True)
             await probe.start()
@@ -306,21 +311,19 @@ def test_a_handed_back_call_asks_even_where_the_policy_would_run_it_unless_alway
     asyncio.run(scenario())
 
 
-def test_a_handed_back_call_allowed_here_runs_and_one_allowed_only_once_asks():
+def test_a_handed_back_call_allowed_only_in_this_conversation_still_asks():
     async def scenario():
-        # lookup allowed in this conversation: handed back, it runs unasked.
-        here = ApprovalSettings(allowed_here=frozenset({Allowance("lookup")}))
-        probe = Probe([], _gate(hand_back=True, settings=here), hand_back_plugin=True)
-        await probe.start()
-        events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "lookup", {})), _say("report"))
-        assert probe.ran == [("lookup", {})] and _cards(events) == []
-
-        # A send allowed here, where the product doesn't let that cover a send: it asks.
-        here = ApprovalSettings(allowed_here=frozenset({Allowance("send_note")}))
-        probe = Probe([], _gate(hand_back=True, settings=here), hand_back_plugin=True)
-        await probe.start()
-        events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "send_note", NOTE_ARGS)), _say("report"))
-        assert probe.ran == [] and len(_cards(events)) == 1
+        # What the task read may be what led to the call: an allowance for this conversation,
+        # even one the product lets cover a send, doesn't skip the question. Only "always" does.
+        for here in (
+            ApprovalSettings(allowed_here=frozenset({Allowance("lookup")})),
+            ApprovalSettings(allowed_here=frozenset({Allowance("send_note")}), here_covers_always_ask=True),
+        ):
+            for tool, args in (("lookup", {}), ("send_note", NOTE_ARGS)):
+                probe = Probe([], _gate(hand_back=True, settings=here), hand_back_plugin=True)
+                await probe.start()
+                events = await _parent_turn(probe, OneHandBack(HandedBack("t1", tool, args)), _say("report"))
+                assert probe.ran == [] and len(_cards(events)) == 1
 
     asyncio.run(scenario())
 
@@ -417,5 +420,27 @@ def test_a_task_the_person_stopped_hands_nothing_back():
         run.end(RunStatus.FINISHED)
         await asyncio.wait_for(task.done.wait(), 1)
         assert board.take_handed_back((APP, USER, SESSION), lambda _tool: True) is None
+
+    asyncio.run(scenario())
+
+
+def test_only_an_allowance_for_good_skips_the_products_own_reason_to_ask():
+    async def scenario():
+        # The product asks for lookup (say, the run read outside content). An allowance for
+        # this conversation doesn't lift that; one for good does.
+        def outside(_actions: list[Action], _context: object) -> Verdict:
+            return Verdict("ask", "the run read outside content")
+
+        cases = (
+            (ApprovalSettings(), False),
+            (ApprovalSettings(allowed_here=frozenset({Allowance("lookup")})), False),
+            (ApprovalSettings(allowed=frozenset({"lookup"})), True),
+        )
+        for settings, runs in cases:
+            probe = Probe([("lookup", {})], _gate(hand_back=False, settings=settings, asks_also=outside))
+            await probe.start()
+            events = await probe.turn(_say("Look it up."))
+            assert (probe.ran == [("lookup", {})]) is runs
+            assert len(_cards(events)) == (0 if runs else 1)
 
     asyncio.run(scenario())
