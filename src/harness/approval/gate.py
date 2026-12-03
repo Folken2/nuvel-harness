@@ -36,12 +36,13 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 
 from .. import wire_names
-from ..runs.hand_back import HANDED_BACK_REASON, handed_back_answer, is_handed_back
+from ..runs.hand_back import handed_back_answer, is_handed_back
 from .actions import AGENT, Action, ActionReader
 from .authorisation import AUTHORISED, authorisation_state, person_messages
 from .breaker import STOPPED_NOTE, denials_in_a_row, stopped
+from .layers import settle, too_long
 from .other_waits import not_decided
-from .policy import TOO_LONG_REASON, UNCHECKED_REASON, Policy, Verdict
+from .policy import UNCHECKED_REASON, Policy, Verdict
 from .provenance import read_outside_since_person
 from .settings import ApprovalSettings
 
@@ -93,8 +94,6 @@ NOT_DECIDED_NOTE = (
 )
 NOT_ASKED_FOR_REASON = "Not something you asked for, after reading content from outside this chat"
 _ARG_TEXT_LIMIT = 2000
-# Past this the call asks rather than have part of it rated: about 6k tokens, $0.0003.
-CLASSIFIER_INPUT_LIMIT = 24_000
 
 # The actions of a call -> what each one's app says it does, by the action's key.
 HintsFor = Callable[[list[Action]], Awaitable[dict[str, frozenset[str]]]]
@@ -137,10 +136,6 @@ def _said(payload: Any) -> Optional[str]:
     """The person's own words when they answered with a message rather than Deny."""
     text = payload.get("said") if isinstance(payload, dict) else None
     return text.strip() if isinstance(text, str) and text.strip() else None
-
-
-def too_long(actions: list[Action]) -> bool:
-    return len(json.dumps([action.args for action in actions], default=str)) > CLASSIFIER_INPUT_LIMIT
 
 
 def classifier_state(tool_key: str, description: str, actions: list[Action]) -> str:
@@ -279,25 +274,22 @@ class ApprovalGate:
         actions = self._reader.actions_of(tool.name, args)
         settings = self._settings_of(tool_context.state)
         hints = await self._hints(tool, actions)
-        verdict = self._policy.decide(actions, hints, settings)
-        # Allowed for good: the person's standing answer, the only one that lifts the
-        # product's own reason to ask and a handed-back call's question. An allowance for
-        # this conversation is lighter and only answers the policy's question (decide): what
-        # the run read since may be what led to the call. A call that takes no action counts
-        # as allowed, as it always has here.
-        always = not actions or all(action.readable and action.key in settings.allowed for action in actions)
-        if verdict.kind == "run" and self._asks_also is not None and settings.mode != "off":
-            verdict = (None if always else self._asks_also(actions, tool_context)) or verdict
-        if is_handed_back(tool_context.function_call_id) and settings.mode != "off" and not always:
-            verdict = Verdict("ask", HANDED_BACK_REASON)
+        # The layers before the classifier, in one sequence that explain.py reports from
+        # (layers.py). Only an allowance for good lifts the product's own reason to ask and
+        # a handed-back call's question: one for this conversation is lighter, and what the
+        # run read since may be what led to the call.
+        asks_also = self._asks_also
+        verdict = settle(
+            self._policy,
+            actions,
+            hints,
+            settings,
+            asks_also=(lambda: asks_also(actions, tool_context)) if asks_also is not None else None,
+            handed_back=is_handed_back(tool_context.function_call_id),
+        ).verdict
         risk: Optional[float] = None
         authorised: Optional[float] = None
         rated = False
-        if verdict.kind == "classify" and too_long(actions):
-            verdict = Verdict("ask", TOO_LONG_REASON)
-        if verdict.kind == "classify":
-            # The classifier only advises on what its input can steer.
-            verdict = next((v for v in map(self._policy.second_check, actions) if v), verdict)
         if verdict.kind == "classify":
             risk = await self._risk(tool, actions, tool_context)
             if risk is None:
