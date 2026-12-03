@@ -182,7 +182,8 @@ class ApprovalGate:
     ) -> None:
         """``asks_also`` is the product's own reason to ask for a call the policy would
         run, from what the run has done so far (its session's events, its state): asked
-        after the policy, and never in mode off or for a call the person always allows.
+        after the policy, and never in mode off or for a call the person has allowed for
+        good. An allowance for this conversation doesn't skip it.
 
         ``authorisation_threshold`` turns on the second question: at or above it the person
         asked for the call. None asks only the first. ``inside`` names the tools whose
@@ -198,8 +199,9 @@ class ApprovalGate:
         rather than answer it as denied (``IN_TASK_NOTE``), the task stops there and the
         call goes back to the run that started it (runs/hand_back.py), whose own gate asks
         the person. A call handed back asks in the parent whatever the policy says, unless
-        the mode is off or the person always allows every action of it: the task's content
-        may be what led to it. Off by default; the parent needs ``HandBackPlugin``."""
+        the mode is off or the person has allowed every action of it for good: the task's
+        content may be what led to it, so an allowance for this conversation doesn't skip
+        the question. Off by default; the parent needs ``HandBackPlugin``."""
         self.threshold = threshold
         self.authorisation_threshold = authorisation_threshold
         self._inside = frozenset(inside)
@@ -276,8 +278,14 @@ class ApprovalGate:
 
         actions = self._reader.actions_of(tool.name, args)
         settings = self._settings_of(tool_context.state)
-        verdict = self._policy.decide(actions, await self._hints(tool, actions), settings)
-        always = all(action.readable and action.key in settings.allowed for action in actions)
+        hints = await self._hints(tool, actions)
+        verdict = self._policy.decide(actions, hints, settings)
+        # Allowed for good: the person's standing answer, the only one that lifts the
+        # product's own reason to ask and a handed-back call's question. An allowance for
+        # this conversation is lighter and only answers the policy's question (decide): what
+        # the run read since may be what led to the call. A call that takes no action counts
+        # as allowed, as it always has here.
+        always = not actions or all(action.readable and action.key in settings.allowed for action in actions)
         if verdict.kind == "run" and self._asks_also is not None and settings.mode != "off":
             verdict = (None if always else self._asks_also(actions, tool_context)) or verdict
         if is_handed_back(tool_context.function_call_id) and settings.mode != "off" and not always:

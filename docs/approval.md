@@ -20,7 +20,7 @@ The gate can ask two questions about a call, each answered by a classifier:
   error. A call ADK brings back after an answer is never classified again, so the person is
   never asked twice for one call.
 - **Layered decisions** (`Policy`). Mode `off` never asks. A call whose actions the person has
-  all allowed (`ApprovalSettings.allowed`) runs. Otherwise the agent's own read-only tools,
+  all allowed, for good or in this conversation (see [Answer scopes](#answer-scopes)), runs. Otherwise the agent's own read-only tools,
   and tools their app marks read only, never ask. Actions that send, delete or pay always ask.
   Everything else goes to the classifier in mode `smart`, or asks in mode `strict`.
 - **A classifier that fails or times out counts as risky**: the call asks. A call too long to
@@ -47,9 +47,33 @@ The gate can ask two questions about a call, each answered by a classifier:
   denied and the task says in its report what it would have done. With `hand_back=True` the
   task stops there and the call goes back to the run that started it ([runs](runs.md)). There
   the call asks whatever the policy says (reason `harness.runs.hand_back.HANDED_BACK_REASON`), unless the mode is
-  `off` or the person always allows every action of it: what the task read may be what led
-  to the call. Nothing is approved because the task asked for it. The mark that says a call
+  `off` or the person has allowed every action of it for good: what the task read may be what
+  led to the call, so an allowance for this conversation doesn't skip the question. Nothing is approved because the task asked for it. The mark that says a call
   was handed back (its id) only ever makes the gate ask.
+
+## Answer scopes
+
+A person answers a question for one of three scopes. The gate only matches; storing an answer
+for a conversation or for good, and handing it in with each turn, is the product's.
+
+| Scope | Where it lives | What it covers |
+| --- | --- | --- |
+| Once | ADK's tool confirmation | That one call. |
+| This conversation | `ApprovalSettings.allowed_here`, a set of `Allowance(key, account)` | That action on that account, in that conversation, and in the background tasks it starts. |
+| Always | `ApprovalSettings.allowed`, a set of action keys | That action, everywhere. |
+
+- **An allowance for a conversation is narrow.** It matches an action's key and its account
+  (`Action.account`, set by the product's unpacking when a call names one) exactly: allowing
+  "update event" on one account covers neither "delete event" nor another account, and one
+  granted for a call that named no account doesn't cover a call that names one. Every action
+  of a call must be covered, and an action that can't be read never is.
+- **Actions that send, delete or pay ask every time in a conversation**, unless the product
+  sets `here_covers_always_ask=True`: these are the ones a planted instruction most wants to
+  repeat. An allowance for good covers them, as it always has.
+- **It answers the policy's question only.** An allowance for good also skips the product's
+  `asks_also` (for example "ask after the run read outside content") and a handed-back call's
+  question; an allowance for this conversation skips neither. It is a lighter answer, and what
+  the run read after it was given may be what led to the call.
 
 ## What it costs
 
@@ -64,7 +88,7 @@ The gate can ask two questions about a call, each answered by a classifier:
 
 ## Configure it
 
-`ApprovalSettings(mode="smart", allowed=frozenset())` is the default for a turn; `MODES` lists
+`ApprovalSettings(mode="smart", allowed=frozenset(), allowed_here=frozenset(), here_covers_always_ask=False)` is the default for a turn; `MODES` lists
 the three modes. An `ApprovalGate` takes everything that is the product's, as keyword
 arguments:
 
@@ -164,8 +188,9 @@ would. `tests/test_approval_authorisation.py` does exactly this.
 | Name | What it is |
 | --- | --- |
 | `ApprovalGate` | Decides each call: run, or pause and ask. |
-| `ApprovalSettings`, `MODES` | A turn's mode (`smart`, `strict`, `off`) and the actions the person always allows. |
-| `Policy`, `Verdict` | The layered rules, and their answer (`run`, `ask` with a reason, or `classify`). |
+| `ApprovalSettings`, `MODES` | A turn's mode (`smart`, `strict`, `off`) and what the person has allowed, for good and in this conversation. |
+| `Allowance` | One action allowed for a conversation: its key and the account it acts on. |
+| `Policy`, `Verdict` | The layered rules, and their answer (`run`, `ask` with a reason, or `classify`). `Policy.allowed_by_person` says whether the person has allowed every action of a call. |
 | `Action`, `ActionReader`, `Router`, `AGENT`, `own_name` | A call as the actions it takes, each with the key a person can allow. |
 | `ClassifierFor` | The type of `classifier_for`. |
 | `AUTHORISED` | The authorised question the classifier is asked. |
