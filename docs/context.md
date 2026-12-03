@@ -5,10 +5,10 @@ with each step, and in the end no longer fits the model's window. This package k
 prompt small: it rolls old turns into summaries, sends old tool results as short previews,
 marks a stable prefix for the provider's prompt cache, and sets the point at which history is
 rolled up from the window of the model the run is on. A product imports
-`from harness.context import CompactionSettings, events_compaction, MaskSettings, prompt_cache, PromptCacheSettings, ProviderReport, window_of, WindowSettings`.
+`from harness.context import CompactionSettings, events_compaction, MaskSettings, prompt_cache, PromptCacheSettings, ProviderReport, ReminderSettings, window_of, WindowSettings, with_reminders`.
 
 The settings live here; the callbacks that apply them are plugins (`ContextBudgetPlugin`,
-`OldResultsPlugin`, `ToolResultLimitPlugin`, `PrefixWatchPlugin`, see [plugins](plugins.md)).
+`OldResultsPlugin`, `ToolResultLimitPlugin`, `PrefixWatchPlugin`, `ProgressReminderPlugin`, see [plugins](plugins.md)).
 How this compares with ADK's own `ContextFilterPlugin` and summarizer is in [adk](adk.md).
 
 ## What it guarantees
@@ -94,6 +94,18 @@ Applied by `ContextBudgetPlugin` before each run.
   no code at call time here. A cache hit needs a prompt prefix that stays the same from
   call to call, which `PrefixWatchPlugin` logs (see [plugins](plugins.md)).
 
+### Progress reminders (`with_reminders`, `ReminderSettings`)
+
+- **One per silent stretch.** After `after_steps` model messages in a row that call tools
+  and say nothing to the person, one short user-role message joins the request right after
+  the results of the last of them. Thinking is not words; a call to one of `speaking_tools`
+  is. The model saying something, or a user-role message with text, ends the stretch.
+- **Same place every call.** It is worked out again from the request each time and put back
+  where it first went, so the messages before it never change and the cached prefix holds.
+- **Request only.** It never reaches the session, so the transcript and a reload don't show
+  it, and nothing is remembered between calls.
+- A step's results not back yet get no reminder until they are.
+
 ### Context overflow
 
 A request the provider refuses as too long is told apart by its error text (and LiteLLM's
@@ -114,6 +126,8 @@ treated as overflow (`tests/test_overflow.py`). The retry that follows is in
   files (none for the reader tool's own results).
 - **Window budget:** no model call, no storage; one log line per run.
 - **Prompt cache:** nothing extra in the harness.
+- **Progress reminders:** no model call, no storage; one short message in the request per
+  silent stretch.
 
 ## Configure it
 
@@ -124,6 +138,7 @@ treated as overflow (`tests/test_overflow.py`). The retry that follows is in
 | `MaskSettings` | `trigger`, `protect`, `min_saving` (shares of the compaction threshold) | `OldResultsPlugin` |
 | `WindowSettings` | `fraction`, `ceiling`, `floor=0` | `ContextBudgetPlugin` |
 | `PromptCacheSettings` | `min_tokens`, `ttl_seconds` | `prompt_cache.prompt_cache` |
+| `ReminderSettings` | `after_steps=5`, `text` (a default wording), `speaking_tools=frozenset()`, `in_tasks=False` | `ProgressReminderPlugin`, `with_reminders` |
 
 `events_compaction(settings, summarizer_model, report=None, plan_tool=None)` takes the
 summarizer as a function that builds a `BaseLlm`.
@@ -205,5 +220,7 @@ uses `fallback_threshold` when compaction is off. Plugin order rules are in
 | `MaskSettings` | When and how much of older tool results `OldResultsPlugin` masks. |
 | `prompt_cache` | Module; `prompt_cache.prompt_cache(settings)` returns ADK's `ContextCacheConfig`. |
 | `PromptCacheSettings` | The cache's `min_tokens` and `ttl_seconds`. |
+| `ReminderSettings` | After how many silent tool steps the model is reminded, with what words; which tools count as speaking; whether tasks get it. |
+| `with_reminders` | The request's messages with each progress reminder in its place. Pure. |
 | `window_of` | Reads a window size from a turn's state value: a positive token count, else `None`. |
 | `WindowSettings` | The compaction threshold as a share of the model's window, with a ceiling and a floor. |

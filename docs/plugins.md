@@ -30,6 +30,7 @@ The constraints, each stated in the plugin's source:
 | tool gateway plugin | before `ApprovalPlugin` |
 | `ToolLedgerPlugin` | right after `ApprovalPlugin` (a held or denied call is not recorded as run), and before `ToolResultLimitPlugin` |
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
+| `ProgressReminderPlugin` | after every plugin that rewrites or adds to the request's messages (`SteeringPlugin`, `OldResultsPlugin`, `ContextBudgetPlugin`), so it counts what the model will see; before `PrefixWatchPlugin` |
 | `PrefixWatchPlugin` | last among the before-model callbacks, after every plugin that changes the request |
 | `ToolResultLimitPlugin` | last: any after-tool callback after it would miss every result it changes |
 
@@ -44,11 +45,13 @@ from harness.plugins import (
     LoopPausePlugin,
     PlanFieldPlugin,
     PrefixWatchPlugin,
+    ProgressReminderPlugin,
     RunLimits,
     SteeringPlugin,
     ToolResultLimitPlugin,
     TurnLogPlugin,
 )
+from harness.context import ReminderSettings
 from harness.runs import LoopSettings, loop_guard
 
 
@@ -65,6 +68,7 @@ def plugins(approval: ApprovalPlugin) -> list:
         # LedgerPlugin and ToolLedgerPlugin go here (ledger.md), ToolLedgerPlugin first.
         CacheUsagePlugin(),
         TurnLogPlugin(),
+        ProgressReminderPlugin(ReminderSettings(speaking_tools=frozenset({"ask_person"}))),
         PrefixWatchPlugin(),
         ToolResultLimitPlugin(max_chars=80_000, reader="read_document"),
     ]
@@ -164,6 +168,21 @@ Remembers the last request's digests for 512 sessions (`REMEMBERED_SESSIONS`) in
 memory; a restart logs `first` again. Callback: `before_model_callback`. Returns nothing.
 See [context](context.md) and `tests/test_prefix_watch.py`.
 
+### `ProgressReminderPlugin(settings=ReminderSettings())`
+
+After `after_steps` tool-calling steps in a row with no words for the person (5 by
+default), adds one short message to the request, right after the results of the last of
+them, asking the model to tell the person what it has done and what comes next. One per
+silent stretch: the count starts again when the model says something, calls one of
+`speaking_tools`, or a user-role message with text comes in. Thinking doesn't count as words.
+
+It is worked out again from the request on every call and put back at the same place, so
+the messages before it never change and the provider's cached prefix stays good
+(`tests/test_progress_reminder.py` checks this with `PrefixWatchPlugin`'s comparison). It
+goes in the request only: the session, the transcript and a reload never see it. A
+background task's run gets none unless `in_tasks=True`. The wording is `text`. Callback:
+`before_model_callback`. Returns nothing. See [context](context.md).
+
 ### `RunLimits(max_seconds, max_cost_usd, max_steps, retry_budget_seconds=math.inf, costs=RunCosts(), last_call_tokens=0)`
 
 The run's safety ceiling. Each model call and each tool call is a step; each call's cost (as
@@ -259,6 +278,8 @@ Most plugins add no model call, no network and no storage. The exceptions:
   to `PageLimits` (8 seconds and 2,000,000 bytes by default), and the page kept with the
   conversation ([tools](tools.md)).
 - `LedgerPlugin`, `ToolLedgerPlugin`: ledger writes ([ledger](ledger.md)).
+- `ProgressReminderPlugin`: one short message in the request per silent stretch; it reads
+  the request's messages at each model call.
 - `SteeringPlugin`: one session event per message the person sent to the running turn.
 - In memory: `PrefixWatchPlugin` up to 512 sessions of digests, `TurnTimingPlugin` up to 256
   turns, `RunLimits`, `TurnLogPlugin` and `McpAppPagesPlugin` a small entry per open run or
@@ -268,7 +289,7 @@ Most plugins add no model call, no network and no storage. The exceptions:
 
 Every setting is a constructor argument, listed in each entry above. The settings objects
 they take are `WindowSettings` and `MaskSettings` ([context](context.md)), `LoopSettings`
-([runs](runs.md)), `PageLimits` ([tools](tools.md)), `RunCosts` (above) and the ledger's
+([runs](runs.md)), `ReminderSettings` (above), `PageLimits` ([tools](tools.md)), `RunCosts` (above) and the ledger's
 start reader ([ledger](ledger.md)). The order snippet above shows a realistic set.
 
 ## Test code that uses it

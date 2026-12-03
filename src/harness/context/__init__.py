@@ -2,6 +2,7 @@
 
 from .compaction import CompactionSettings, ProviderReport, events_compaction
 from .old_results import MaskSettings
+from .progress_reminder import ReminderSettings, with_reminders
 from .prompt_cache import PromptCacheSettings
 from .window import WindowSettings, window_of
 
@@ -12,6 +13,8 @@ __all__ = [
     "prompt_cache",
     "PromptCacheSettings",
     "ProviderReport",
+    "ReminderSettings",
     "window_of",
+    "with_reminders",
     "WindowSettings",
 ]
