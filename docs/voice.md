@@ -109,7 +109,7 @@ strings; an async `price_per_char` returning a fixed number. Drive `ClipSTT` by 
 an async iterator of `google.genai.types.Blob` frames (silence is zero bytes, speech any loud
 16-bit samples), and `SentenceTTS` with an async iterator of text deltas and an
 `asyncio.Event`. Collect the yielded events and assert on their types, and on a `UsageTally`
-passed as `on_usage`. No network, no model. The harness has no test file for this package yet.
+passed as `on_usage`. No network, no model. `tests/test_voice.py` does this.
 
 ## Reference
 
