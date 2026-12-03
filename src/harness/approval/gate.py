@@ -36,6 +36,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 
 from .. import wire_names
+from ..runs.hand_back import HANDED_BACK_REASON, handed_back_answer, is_handed_back
 from .actions import AGENT, Action, ActionReader
 from .authorisation import AUTHORISED, authorisation_state, person_messages
 from .breaker import STOPPED_NOTE, denials_in_a_row, stopped
@@ -177,6 +178,7 @@ class ApprovalGate:
         authorisation_threshold: Optional[float] = None,
         inside: Iterable[str] = (),
         question_for: Optional[QuestionFor] = None,
+        hand_back: bool = False,
     ) -> None:
         """``asks_also`` is the product's own reason to ask for a call the policy would
         run, from what the run has done so far (its session's events, its state): asked
@@ -190,7 +192,14 @@ class ApprovalGate:
         such as code that runs in a sandbox the product knows has no network: there,
         saving a file is no effect anyone else sees, which ``QUESTION`` counts as one.
         None, or None for a call, asks ``QUESTION``. Its wording states what the product
-        guarantees, so the harness never supplies one."""
+        guarantees, so the harness never supplies one.
+
+        ``hand_back`` changes what a background task does with a call that would ask:
+        rather than answer it as denied (``IN_TASK_NOTE``), the task stops there and the
+        call goes back to the run that started it (runs/hand_back.py), whose own gate asks
+        the person. A call handed back asks in the parent whatever the policy says, unless
+        the mode is off or the person always allows every action of it: the task's content
+        may be what led to it. Off by default; the parent needs ``HandBackPlugin``."""
         self.threshold = threshold
         self.authorisation_threshold = authorisation_threshold
         self._inside = frozenset(inside)
@@ -204,6 +213,7 @@ class ApprovalGate:
         self._settings_of = settings_of
         self._asks_also = asks_also
         self._question_for = question_for
+        self._hand_back = hand_back
 
     async def _hints(self, tool: BaseTool, actions: list[Action]) -> dict[str, frozenset[str]]:
         hints = {self._reader.key_of(tool.name): getattr(tool, "effect_hints", frozenset())}
@@ -267,9 +277,11 @@ class ApprovalGate:
         actions = self._reader.actions_of(tool.name, args)
         settings = self._settings_of(tool_context.state)
         verdict = self._policy.decide(actions, await self._hints(tool, actions), settings)
+        always = all(action.readable and action.key in settings.allowed for action in actions)
         if verdict.kind == "run" and self._asks_also is not None and settings.mode != "off":
-            always = all(action.readable and action.key in settings.allowed for action in actions)
             verdict = (None if always else self._asks_also(actions, tool_context)) or verdict
+        if is_handed_back(tool_context.function_call_id) and settings.mode != "off" and not always:
+            verdict = Verdict("ask", HANDED_BACK_REASON)
         risk: Optional[float] = None
         authorised: Optional[float] = None
         rated = False
@@ -305,6 +317,11 @@ class ApprovalGate:
         if verdict.kind == "run":
             return None
         if tool_context.state.get(wire_names.TASK_MARK):
+            if self._hand_back:
+                logger.info("approval: %s handed back by a background task", tool.name)
+                # The task ends here: the call is its parent's to ask about.
+                tool_context.actions.skip_summarization = True
+                return handed_back_answer()
             logger.info("approval: %s denied in a background task", tool.name)
             return {"status": "denied", "note": IN_TASK_NOTE}
 

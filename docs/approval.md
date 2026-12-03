@@ -43,6 +43,13 @@ The gate can ask two questions about a call, each answered by a classifier:
   adds to the row nor ends it, and the model receives their words as `person_said`.
 - **It holds for every tool**, the person's connected apps included, because it is a plugin
   rather than an agent callback.
+- **A background task never runs a call that would ask.** By default it is answered as
+  denied and the task says in its report what it would have done. With `hand_back=True` the
+  task stops there and the call goes back to the run that started it ([runs](runs.md)). There
+  the call asks whatever the policy says (reason `harness.runs.hand_back.HANDED_BACK_REASON`), unless the mode is
+  `off` or the person always allows every action of it: what the task read may be what led
+  to the call. Nothing is approved because the task asked for it. The mark that says a call
+  was handed back (its id) only ever makes the gate ask.
 
 ## What it costs
 

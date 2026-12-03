@@ -13,7 +13,7 @@ returns a value: that value replaces what would run next (the model call, the to
 response or the result), and plugins later in the list never see that callback. So:
 
 - **Plugins that may return a value:** `ApprovalPlugin`, `BadRepliesPlugin`,
-  `CacheUsagePlugin`, `LoopGuardPlugin`, `LoopPausePlugin`, `RunLimits`,
+  `CacheUsagePlugin`, `HandBackPlugin`, `LoopGuardPlugin`, `LoopPausePlugin`, `RunLimits`,
   `ToolResultLimitPlugin`, and the tool gateway's plugin (`ToolGateway.plugin()`, see
   [tools](tools.md)).
 - **Every other plugin returns nothing** from every callback and changes things in place, so
@@ -25,6 +25,7 @@ The constraints, each stated in the plugin's source:
 | --- | --- |
 | `LoopPausePlugin` | right after `RunLimits`, and before anything that prepares the next model call (such as `SteeringPlugin`) |
 | `SteeringPlugin` | after `RunLimits`, so a call the ceiling refuses doesn't use up the person's message |
+| `HandBackPlugin` | after `SteeringPlugin` (the task's report goes into the history before the call it handed back) and after `RunLimits` |
 | `BadRepliesPlugin` | right after `PlanFieldPlugin`; before `ApprovalPlugin`; before the ledger, cache-usage and log plugins, so they see the repaired reply |
 | `LoopGuardPlugin` | after `BadRepliesPlugin`, and before `ApprovalPlugin` (a call that won't run is never put to the person) |
 | tool gateway plugin | before `ApprovalPlugin` |
@@ -109,6 +110,13 @@ Before each run, sets the run's own compaction threshold from the window of the 
 model. `window_of_turn` reads the window from the session state (`window_of` helps);
 `settings` is a `WindowSettings`. With compaction off, or no token threshold, it does
 nothing. Callback: `before_run_callback`. Returns nothing. See [context](context.md).
+
+### `HandBackPlugin()`
+
+Makes the call a background task handed back as the parent run's next step, in the model's
+place, so the approval gate asks the person about it ([runs](runs.md)). Needs the gate's
+`hand_back=True`. Does nothing in a task, or outside a run the routes drive.
+Callback: `before_model_callback`. Returns a value (the call) when one is waiting.
 
 ### `LedgerPlugin(read_start)`
 
@@ -318,6 +326,7 @@ start reader ([ledger](ledger.md)). The order snippet above shows a realistic se
 | `BadRepliesPlugin` | Repairs arguments, holds a cut reply's calls, notes an empty reply ([replies](replies.md)). |
 | `CacheUsagePlugin` | Copies the prompt-cache write count onto the response's metadata. |
 | `ContextBudgetPlugin` | Sets each run's compaction threshold from its model's window ([context](context.md)). |
+| `HandBackPlugin` | Makes a call a background task handed back, so the person is asked about it ([runs](runs.md)). |
 | `LedgerPlugin` | Records each model call of a run in the usage ledger ([ledger](ledger.md)). |
 | `LoopGuardPlugin` | Notes repeated calls, then holds them for the person ([runs](runs.md)). |
 | `LoopPausePlugin` | Ends the run paused after a repeated call nobody could be asked about. |

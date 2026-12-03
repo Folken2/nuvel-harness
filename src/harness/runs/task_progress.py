@@ -7,9 +7,11 @@ call, which is what the model is told to make its report (prompt.py).
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from ..replies.agent_note import NOTE_CALL
+from .hand_back import is_handed_back_answer
 
 # What a report keeps. The parent reads it into its own context, so it's bounded.
 RESULT_MAX_CHARS = 20_000
@@ -25,13 +27,18 @@ class TaskProgress:
     # Its latest message that called no tool: the report once the run has ended.
     result: str = ""
     error: str | None = None
+    # The call the task stopped at and handed back to its parent (./hand_back.py): its
+    # tool and arguments, as its model made it. Only the first.
+    handed_back: tuple[str, dict[str, Any]] | None = None
+    # The task's model calls by id, while their answers may still be a hand-back.
+    _calls: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict, repr=False)
 
     def apply(self, frame: str) -> bool:
         """Takes one frame in. Whether anything a reader shows changed."""
         event = _event_of(frame)
         if event is None or event.get("partial"):
             return False
-        before = (self.steps, self.activity, bool(self.result), self.error)
+        before = (self.steps, self.activity, bool(self.result), self.error, self.handed_back)
         if event.get("errorCode") or event.get("errorMessage"):
             self.error = str(event.get("errorMessage") or event.get("errorCode"))
         parts = (event.get("content") or {}).get("parts") or []
@@ -48,6 +55,9 @@ class TaskProgress:
         ]
         if calls:
             self.activity = str(calls[-1].get("name") or "") or None
+            if event.get("author") != "user":
+                self._remember(calls)
+        self._take_handed_back(answered)
         if answered:
             self.steps += len(answered)
             self.activity = None
@@ -56,7 +66,26 @@ class TaskProgress:
         )
         if text.strip() and not calls and event.get("author") != "user":
             self.result = _bounded(text.strip())
-        return before != (self.steps, self.activity, bool(self.result), self.error)
+        return before != (self.steps, self.activity, bool(self.result), self.error, self.handed_back)
+
+    def _remember(self, calls: list[dict[str, Any]]) -> None:
+        for call in calls:
+            call_id, name, args = call.get("id"), call.get("name"), call.get("args")
+            if isinstance(call_id, str) and isinstance(name, str):
+                self._calls[call_id] = (name, dict(args) if isinstance(args, dict) else {})
+
+    def _take_handed_back(self, answered: list[dict[str, Any]]) -> None:
+        """The call a hand-back answers, from the model's own call with its id and name."""
+        for part in answered:
+            response = part["functionResponse"]
+            made = self._calls.get(str(response.get("id")))
+            if (
+                self.handed_back is None
+                and made is not None
+                and made[0] == response.get("name")
+                and is_handed_back_answer(response.get("response"))
+            ):
+                self.handed_back = made
 
 
 def _event_of(frame: str) -> dict | None:

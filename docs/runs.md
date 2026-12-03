@@ -80,6 +80,23 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
   it out of the inbox.
 - **After a restart** the resume route re-adopts a task's run from its session's marker, so
   its report still reaches the parent.
+- **A call that needs approval can go back to the parent** (hand-back, off by default). A
+  task has nobody to ask, so its gate answers such a call as denied and the task goes on. With
+  `ApprovalGate(..., hand_back=True)` the task stops at that call instead, and the parent puts
+  the same call to the person:
+  - the task's answer is `{"status": "handed_back"}` and the task's run ends there;
+  - the board reads which call it was from the task's own model events, by the call's id and
+    name, so a tool's answer can't name a call the model never made. Only the first such call
+    goes back; a task that made several in one step hands back the first;
+  - the task's view carries `handed_back: {tool, note}` and its report says it stopped before
+    that tool. A task that stopped at the call without writing a report still reads as
+    `finished`;
+  - `HandBackPlugin` in the parent's chain makes the call as the parent's next model step, with
+    the id `handed-back-<task id>`, once the task has ended and its report is in. The parent's
+    gate then asks about it (see [approval](approval.md)), and a yes runs it once. A call
+    whose tool the parent hasn't got is not made. A task the person stopped hands nothing back.
+  - It is one process's memory, like the board: after a restart a call not yet put to the
+    parent is not raised again, and the report still says what the task stopped before.
 
 ### Loop guard (`LoopSettings`, used by `LoopGuardPlugin` and `LoopPausePlugin`)
 
@@ -238,8 +255,10 @@ The harness has no test of its own for the registry, the board or the loop guard
 | `RunRegistry` | The runs in progress, one per session, and their frames. In memory. |
 | `TaskBoard` | Starts, follows and caps background tasks, and delivers their reports. |
 | `TaskSettings` | Which state key marks a task, which parent keys it inherits, its own state. |
+| `HandedBack` | A call a task handed back: its task, tool and arguments. `TaskBoard.take_handed_back(parent, can_raise)` takes the next one, once. |
 | `LoopSettings` | `note_at` and `stop_at` for the loop guard plugins. |
 | `tasks` | Submodule. Public: `inherited_state`. |
+| `hand_back` | Submodule. Public: `HandedBack`, `HANDED_BACK_REASON` (the reason on the card for a handed-back call). |
 | `tasks.inherited_state` | The parent's state restricted to the inherited keys. |
 | `loop_guard` | Submodule. Public: `KIND`, `NOTE`. |
 | `loop_guard.KIND` | The note kind the loop guard adds (`"repeated_calls"`). |
