@@ -252,7 +252,8 @@ Everything here runs in memory, so a test needs no network and no model key:
   loop_guard.NOTE})`, the second identical call puts `loop_guard.NOTE` in the next request
   as user text, and the third is held (or refused, with no `ask_tool`).
 
-The harness has no test of its own for the registry, the board or the loop guard yet.
+The harness's own tests for these are `tests/test_runs_core.py` (the registry and the loop
+guard) and `tests/test_task_board.py` (the board).
 
 ## Reference
 

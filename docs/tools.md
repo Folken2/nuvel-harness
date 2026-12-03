@@ -364,6 +364,14 @@ read when a tool runs, so a changed setting is seen without a rebuild. `max_runn
 [runs](runs.md)). `task_tools(limits)` returns the three functions if you build your own
 toolset.
 
+`tasks_reach_apps` (a plain `bool`, `False` by default) says whether the product gives a
+task the person's apps, as the conversation has them. It decides what `start_task`'s
+description tells the model: without apps, not to use a task for work on them; with
+apps, that a task reads from them on its own and that anything that would change, send
+or delete something comes back to the person for approval. Set it only when the task's
+calls really go through an approval gate that hands back (`ApprovalGate(hand_back=True)`
+with `HandBackPlugin`, see [approval](approval.md)).
+
 The tools tell a task's own run by `wire_names.TASK_MARK` in its state, the key
 `TaskBoard` marks a task's session under by default (`TaskSettings.marker_key`).
 
@@ -440,7 +448,7 @@ source.
 | `ask_tools()` | `[ask_person]`, a long-running tool that pauses the run for the person's answer. |
 | `plan_tools()` | `[todo_list]` as a `DescribedTool`. |
 | `todo_list` | The plan tool's function: checks and returns the whole list. |
-| `TaskToolLimits` | Callables for whether tasks are on, the two caps and the longest wait. |
+| `TaskToolLimits` | Callables for whether tasks are on, the two caps and the longest wait; `tasks_reach_apps` for the description. |
 | `task_tools(limits)` | `start_task`, `check_task`, `wait_for_tasks` as functions. |
 | `TaskToolset` | The three task tools, hidden in a task's own run or when disabled. |
 | `WAITING_TOOLS` | `{"check_task", "wait_for_tasks"}`, for the loop guard's `exempt`. |

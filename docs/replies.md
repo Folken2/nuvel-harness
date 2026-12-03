@@ -122,6 +122,9 @@ Plugin order rules are in [plugins](plugins.md).
 
 ## Test code that uses it
 
+The harness's own tests are `tests/test_replies.py` (argument repair, the empty and cut
+reply checks) and `tests/test_bad_replies_plugin.py` (the plugin in a real run).
+
 - **A scripted model.** A `BaseLlm` subclass that yields chosen `LlmResponse`s, as in
   `examples/test_assistant.py`, run with ADK's `InMemoryRunner`. To test a cut reply, yield a
   response with `finish_reason=types.FinishReason.MAX_TOKENS` and a function call; to test an
