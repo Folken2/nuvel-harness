@@ -127,6 +127,10 @@ async def from_a_tool(advisor_key: str) -> None:
 
 ## Test code that uses it
 
+The harness's own tests of the client (its key, the fallback, transforms, preferences,
+the request timeout) are in `tests/test_routing_and_context.py`, with `RunLimits`,
+`ContextBudgetPlugin` and `context/window.py`.
+
 - **No network, through the real client.** A `request_transforms` entry can add LiteLLM's
   `mock_response` per target. LiteLLM then answers without sending anything, and a
   `mock_response` that is an exception is raised as that error. That drives the real
