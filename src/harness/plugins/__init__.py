@@ -4,6 +4,7 @@ from .approval import ApprovalPlugin
 from .bad_replies import BadRepliesPlugin
 from .cache_usage import CacheUsagePlugin
 from .context_budget import ContextBudgetPlugin
+from .hand_back import HandBackPlugin
 from .ledger import LedgerPlugin
 from .limits import RunCosts, RunLimits
 from .loop_guard import LoopGuardPlugin, LoopPausePlugin
@@ -24,6 +25,7 @@ __all__ = [
     "BadRepliesPlugin",
     "CacheUsagePlugin",
     "ContextBudgetPlugin",
+    "HandBackPlugin",
     "LedgerPlugin",
     "LoopGuardPlugin",
     "LoopPausePlugin",

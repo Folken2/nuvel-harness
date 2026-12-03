@@ -12,6 +12,9 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .hand_back import HandedBack
     from .registry import Run, RunKey
 
 _scope: contextvars.ContextVar[RunScope | None] = contextvars.ContextVar(
@@ -41,6 +44,8 @@ class ScopedTasks(Protocol):
     def get(self, parent: RunKey, task_id: str) -> ScopedTask | None: ...
 
     async def wait(self, tasks: list[Any], timeout: float) -> None: ...
+
+    def take_handed_back(self, parent: RunKey, can_raise: Callable[[str], bool]) -> HandedBack | None: ...
 
 
 @dataclass(frozen=True)
