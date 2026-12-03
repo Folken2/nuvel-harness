@@ -19,8 +19,8 @@ from typing import Any, Optional
 from ..billing.pricing import UNKNOWN, ZERO
 from ..billing.tool_rules import ToolRule, fallback_web_search_rate, period_start, router_web_search_rule
 from .context import OpenTool, RunLedger, current_run_ledger
-from .entries import ServedModel, served_model
-from .registry import REGISTRY
+from .entries import ServedModel, recordable, served_model
+from .registry import REGISTRY, TOOL
 from .stores import ToolRules
 from .tool_entries import (
     ToolPriced,
@@ -97,7 +97,7 @@ def unreadable_rule() -> ToolPriced:
 
 def begin(tool: Any, call_id: Optional[str]) -> None:
     """Writes the ``started`` operation for a tool about to run."""
-    if (active := _active()) is None or not call_id:
+    if (active := _active()) is None or not call_id or not recordable(TOOL):
         return
     run, writer = active
     identity = identify(str(getattr(tool, "name", "") or ""), namespace=namespace_of(tool))
@@ -210,6 +210,8 @@ def hosted_searches(
     reported cost when that covers the whole request, else the router's per-call rule
     prices it.
     """
+    if not recordable(TOOL):
+        return
     identity = hosted_web_search()
     key = hosted_search_key(run.context.run_id, model_call_key)
     writer.start(

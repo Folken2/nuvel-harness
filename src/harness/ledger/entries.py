@@ -5,6 +5,7 @@ Column names are the ledger table's, as the product's database defines them.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Optional
@@ -67,6 +68,24 @@ def name_served(ids: ModelIds, routed: object, requested: Optional[str]) -> Serv
 def served_model(routed: object, requested: Optional[str]) -> ServedModel:
     """``name_served`` under the scheme the product registered (registry.py)."""
     return name_served(REGISTRY.model_ids, routed, requested)
+
+
+logger = logging.getLogger(__name__)
+# Unregistered kinds already logged, so a run that keeps meeting one says it once.
+_unregistered_logged: set[str] = set()
+
+
+def recordable(kind: str) -> bool:
+    """Whether a row of ``kind`` can be written. One nobody registered can't, since a row
+    is never guessed; ``connect`` refuses to start with one it was told about, and one that
+    still turns up mid-run is logged once and its rows skipped: recording never stops the
+    call it meters."""
+    if REGISTRY.knows(kind):
+        return True
+    if kind not in _unregistered_logged:
+        _unregistered_logged.add(kind)
+        logger.error("ledger: kind %r isn't registered; its calls run but aren't recorded", kind)
+    return False
 
 
 def base_values(context: LedgerContext, kind: str) -> dict[str, Any]:

@@ -11,21 +11,29 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Iterable
 from typing import AsyncIterator, Optional
 
 from .client import MeteredLiteLLMClient
 from .context import LedgerContext, RunStart, context_from_state
 from .direct_call import one_call_at_a_time
 from .entries import RequestedModel, settled_entry
-from .registry import COMPACTION, IMAGE, Kind, LedgerRegistry, MODEL, ModelIds, REGISTRY, TOOL
+from .registry import COMPACTION, IMAGE, Kind, LedgerRegistry, MODEL, ModelIds, REGISTRY, TOOL, UnregisteredKind
 from .stale import sweep_forever
 from .stores import INVOCATION_KINDS, Prices, Store
 from .task_entry import open_task_state
 from .writer import LedgerWriter, current_writer, install
 
 
-def connect(store: Optional[Store], catalogue: Optional[Prices] = None) -> None:
-    """Where the ledger's rows go and where prices come from. None: nothing is recorded."""
+def connect(store: Optional[Store], catalogue: Optional[Prices] = None, *, kinds: Iterable[str] = ()) -> None:
+    """Where the ledger's rows go and where prices come from. None: nothing is recorded.
+
+    With a store, every kind the product will write must be registered by now:
+    ``MODEL`` always, and each of ``kinds`` (``COMPACTION``, ``TOOL``, ``IMAGE``, the
+    product's own). A missing one raises ``UnregisteredKind`` here, at start-up, rather
+    than in the middle of a run."""
+    if store is not None:
+        REGISTRY.require([MODEL, *kinds])
     install(LedgerWriter(store, catalogue) if store is not None else None)
 
 
@@ -73,4 +81,5 @@ __all__ = [
     "settled_entry",
     "sweeping",
     "TOOL",
+    "UnregisteredKind",
 ]

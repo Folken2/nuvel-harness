@@ -16,6 +16,7 @@ in the row is the product's to say. A product fills ``REGISTRY`` once, at import
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -30,6 +31,18 @@ TOOL = "tool"
 
 # The feature of a tool nothing was registered for.
 DEFAULT_TOOL_FEATURE = "tool"
+
+
+class UnregisteredKind(KeyError):
+    """Kinds the ledger was asked to write that nobody registered."""
+
+    def __init__(self, names: Iterable[str]) -> None:
+        self.names = tuple(names)
+        super().__init__(*self.names)
+
+    def __str__(self) -> str:
+        listed = ", ".join(repr(name) for name in self.names)
+        return f"ledger kind {listed} isn't registered: call REGISTRY.add_kind for it before connecting the ledger"
 
 
 @dataclass(frozen=True)
@@ -94,8 +107,21 @@ class LedgerRegistry:
         self._kinds[name] = kind
 
     def kind(self, name: str) -> Kind:
-        """The kind's row values. An unregistered kind is a ``KeyError``: a row is never guessed."""
-        return self._kinds[name]
+        """The kind's row values. An unregistered kind is ``UnregisteredKind``, a ``KeyError``:
+        a row is never guessed."""
+        known = self._kinds.get(name)
+        if known is None:
+            raise UnregisteredKind([name])
+        return known
+
+    def knows(self, name: str) -> bool:
+        return name in self._kinds
+
+    def require(self, names: Iterable[str]) -> None:
+        """Refuses to go on while any of ``names`` is unregistered, naming each one."""
+        missing = [name for name in dict.fromkeys(names) if name not in self._kinds]
+        if missing:
+            raise UnregisteredKind(missing)
 
     def add_tool(self, name: str, *, feature: Optional[str] = None, calls_model: bool = False) -> None:
         """A tool by its normalised name: its feature, and whether it calls a model itself."""
