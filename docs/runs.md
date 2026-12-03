@@ -144,7 +144,7 @@ TaskBoard(registry, max_running, max_per_run=None, *, settings=None)
 
 @dataclass(frozen=True)
 class TaskSettings:
-    marker_key: str = "temp:task"   # state key the task's session is marked under
+    marker_key: str | None = None   # state key the task's session is marked under; None: wire_names.TASK_MARK
     inherited: frozenset[str] = frozenset()   # parent state keys a task starts with
     own_state: OwnState | None = None   # async (parent_state, task_id) -> extra state
 
@@ -154,9 +154,11 @@ class LoopSettings:
     stop_at: int
 ```
 
-Set `marker_key` to `wire_names.TASK_MARK`. The rest of the harness (the task tools, the
-loop guard, `NotInTaskToolset`) recognizes a task's run by that key, and ADK does not save
-`temp:` keys, so with the default the mark is not kept and a resumed task is not re-adopted.
+By default a task's session is marked under `wire_names.TASK_MARK`, read when a task
+starts, so after `use_namespace`. The rest of the harness (the task tools, the loop guard,
+`NotInTaskToolset`, the approval gate) recognizes a task's run by that key, and it is saved
+with the session, so a resumed task is re-adopted. Set `marker_key` only to mark tasks
+under another key, knowing those readers won't see it; a `temp:` key is never saved.
 
 ```python
 from collections.abc import Mapping
@@ -179,7 +181,6 @@ def task_board(runs: RunRegistry) -> TaskBoard:
         max_running=3,
         max_per_run=2,
         settings=TaskSettings(
-            marker_key=wire_names.TASK_MARK,
             inherited=frozenset({"user:locale"}),
             own_state=own_state,
         ),

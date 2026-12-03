@@ -69,10 +69,12 @@ OwnState = Callable[[Mapping[str, object], str], Awaitable[Mapping[str, object]]
 @dataclass(frozen=True)
 class TaskSettings:
     """What a service says about its tasks' state. As it stands: a task is marked under
-    a key of this module's choosing, and starts with nothing of its parent's."""
+    ``wire_names.TASK_MARK``, the key the rest of the harness reads, and starts with
+    nothing of its parent's."""
 
     # The state key a task's session carries its marker under: {"id", "parent", "description"}.
-    marker_key: str = "temp:task"
+    # None means ``wire_names.TASK_MARK``, read when used, since the namespace is set at start-up.
+    marker_key: str | None = None
     # The parent's state keys a task starts with.
     inherited: frozenset[str] = frozenset()
     own_state: OwnState | None = None
@@ -300,7 +302,7 @@ class TaskBoard:
                 "streaming": True,
                 "stateDelta": {
                     **inherited_state(state, self._settings.inherited),
-                    self._settings.marker_key: marker,
+                    self._marker_key(): marker,
                     **own,
                 },
             }
@@ -336,7 +338,7 @@ class TaskBoard:
 
     def adopt_from(self, key: RunKey, run: Run, state: Mapping[str, object]) -> Task | None:
         """adopt, for the run of a session with this state: nothing when it isn't a task's."""
-        return self.adopt(key, run, state.get(self._settings.marker_key))
+        return self.adopt(key, run, state.get(self._marker_key()))
 
     async def wait(self, tasks: list[Task], timeout: float) -> None:
         """Until all of them have ended, or the timeout. Collects their reports."""
@@ -424,10 +426,13 @@ class TaskBoard:
         transport = httpx.ASGITransport(app=self._app)  # type: ignore[arg-type]
         async with httpx.AsyncClient(transport=transport, base_url="http://agent") as client:
             created = await client.post(
-                path, json={"session_id": session, "state": {self._settings.marker_key: marker}}
+                path, json={"session_id": session, "state": {self._marker_key(): marker}}
             )
         if created.status_code != 200:
             raise TaskNotStarted(f"session: {created.status_code} {created.text[:200]}")
+
+    def _marker_key(self) -> str:
+        return self._settings.marker_key or wire_names.TASK_MARK
 
     def _forget_old(self) -> None:
         now = time.time()
