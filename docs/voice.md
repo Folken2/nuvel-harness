@@ -55,8 +55,9 @@ The provider calls themselves are the product's: it passes them in as callables.
 ### Usage
 
 - `UsageSink` is any `Callable[[AudioUsage], None]`. `UsageTally` is one: it keeps `calls`, and
-  gives `cost_usd` (the sum), `amount` (the sum of seconds and characters, so only meaningful
-  for one kind) and `model` (the last call's).
+  gives `cost_usd` (the sum), `amount` (seconds or characters, for a tally of one kind: a
+  tally of both raises `ValueError`), `amount_of(kind)` for each kind, and `model` (the last
+  call's).
 
 ## What it costs
 
