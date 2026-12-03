@@ -113,8 +113,8 @@ For files fetched some other way, `inspect_files(files)` takes a `{path: bytes}`
 
 Everything here is a pure function over bytes. Build a zip in the test with `zipfile` and an
 `io.BytesIO`, pass it in, and assert on the `Plugin`, the `summary()` or the refusal's
-`code`. `repo_source` is a plain callable, so a test passes its own. The harness has no test
-file for this package yet.
+`code`. `repo_source` is a plain callable, so a test passes its own. `tests/test_library.py`
+does this.
 
 ## Reference
 

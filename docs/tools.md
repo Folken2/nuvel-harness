@@ -434,9 +434,10 @@ Nothing here needs a network or a real model in a test.
   start nothing. Testing a task end to end goes through `TaskBoard` and the service (see
   [runs](runs.md)).
 
-The harness has no tests of its own yet for the gateway, the skill and connector
-toolsets, the task tools or the advisor; the guarantees above for those come from the
-source.
+The harness's own tests of these: `tests/test_tool_gateway.py`,
+`tests/test_plugin_skill_toolset.py`, `tests/test_plugin_connectors.py`,
+`tests/test_task_tools.py` and `tests/test_advisor.py`. The advisor's test stands in for
+ADK's `ModelConsultTool.run_async`, so its budgets are ADK's to test.
 
 ## Reference
 

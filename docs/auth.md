@@ -117,7 +117,7 @@ app = TokenGate(
 - Wrap a small Starlette app in `TokenGate` and drive it with Starlette's `TestClient`; set the
   wire namespace first, as `tests/conftest.py` does. `allows`, `carries_body` and `bind_body`
   are plain callables a test can replace.
-- The harness has no test file for this package yet.
+- `tests/test_auth.py` does all of this.
 
 ## Reference
 

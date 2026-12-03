@@ -44,8 +44,8 @@ async def fetch_image(client: httpx.AsyncClient, prompt: str) -> bytes | None:
 ## Test code that uses it
 
 Pass an `httpx.AsyncClient(transport=httpx.MockTransport(handler))`, where `handler` returns
-an `httpx.Response` of the size you want to test. No network. The harness has no test file
-for this package yet.
+an `httpx.Response` of the size you want to test. No network. `tests/test_clients.py`
+does this.
 
 ## Reference
 
