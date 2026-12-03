@@ -151,7 +151,7 @@ class Task:
 
     def frame(self) -> str:
         """What the parent's reader gets, in /run_sse's form: the web app's tray reads it."""
-        task = {
+        task: dict[str, object] = {
             "id": self.id,
             "description": self.description,
             "status": self.status,
@@ -159,6 +159,10 @@ class Task:
             "activity": self.progress.activity,
             "startedAt": self.run.started_at,
         }
+        if self.progress.handed_back:
+            # It stopped on a call that needs the person: the parent asks them, so a reader
+            # can show the task as waiting on them rather than as a plain report.
+            task["handedBack"] = {"tool": self.progress.handed_back[0]}
         return f"data: {json.dumps({wire_names.TASK_FRAME: task})}\n\n"
 
     def report(self) -> str:

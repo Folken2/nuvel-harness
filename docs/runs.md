@@ -127,7 +127,9 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
 - **Tasks:** each task is a full run with its own model calls and its own run budget, plus
   one in-process call to create its session. The parent's context grows by each report (at
   most 20,000 characters), and the parent's viewers get a task frame each time a task's
-  steps or activity change.
+  steps or activity change. The frame is `{id, description, status, steps, activity,
+  startedAt}`, plus `handedBack: {tool}` once the task stopped on a call it handed back,
+  so a reader can show it as waiting on the person.
 - **Loop guard:** no model calls. Before each tool call, and after each reply with calls, it
   walks the run's events and hashes each call and result. A note is one extra tool turn in
   the history, sent to the provider as plain user text.

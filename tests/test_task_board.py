@@ -7,6 +7,7 @@ import json
 from harness import wire_names
 from harness.runs import RunRegistry, TaskBoard, TaskSettings
 from harness.runs.registry import Run, RunKey, RunStatus
+from harness.runs.task_progress import TaskProgress
 from harness.runs.tasks import TaskLimitReached, TaskNotStarted, TaskRunLimitReached
 from harness.tools.not_in_task import in_task
 
@@ -137,3 +138,22 @@ def test_the_caps_hold_per_person_and_per_turn():
 
     asyncio.run(scenario())
 
+
+def test_the_task_frame_says_when_a_task_handed_a_call_back():
+    async def scenario():
+        board, _registry = _board(Service())
+        task = board.adopt((APP, USER, "s1:t1"), Run(id="r1"), {"id": "t1", "parent": "s1", "description": "Tell Ana"})
+        assert task is not None
+
+        def frame() -> dict:
+            line = task.frame()
+            assert line.startswith("data: ") and line.endswith("\n\n")
+            return json.loads(line[len("data: "):])[wire_names.TASK_FRAME]
+
+        assert "handedBack" not in frame()
+        task.progress = TaskProgress(handed_back=("send_note", {"to": "ana"}))
+        assert frame()["handedBack"] == {"tool": "send_note"}
+        # Only the tool's name: the call's arguments never go to a reader.
+        assert "ana" not in task.frame()
+
+    asyncio.run(scenario())
