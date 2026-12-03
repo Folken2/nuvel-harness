@@ -364,19 +364,17 @@ read when a tool runs, so a changed setting is seen without a rebuild. `max_runn
 [runs](runs.md)). `task_tools(limits)` returns the three functions if you build your own
 toolset.
 
-The tools tell a task's own run by `wire_names.TASK_MARK` in its state, while
-`TaskBoard` writes its marker under `TaskSettings.marker_key`. Pass
-`TaskSettings(marker_key=wire_names.TASK_MARK)` so the two agree.
+The tools tell a task's own run by `wire_names.TASK_MARK` in its state, the key
+`TaskBoard` marks a task's session under by default (`TaskSettings.marker_key`).
 
 ```python
-from harness import wire_names
 from harness.runs import TaskSettings
 from harness.tools import NotInTaskToolset, TaskToolLimits, TaskToolset, ask_tools
 
 task_limits = TaskToolLimits(enabled=lambda: True, max_running=lambda: 3,
                              max_per_turn=lambda: 5, wait_max_seconds=lambda: 120.0)
 tools = [TaskToolset(task_limits), NotInTaskToolset(ask_tools())]
-task_settings = TaskSettings(marker_key=wire_names.TASK_MARK)
+task_settings = TaskSettings()
 ```
 
 ### `ConsultSettings`, `ConsultHooks`, `Advisor`

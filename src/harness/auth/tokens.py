@@ -5,8 +5,8 @@ token, so a token can't choose how it gets checked. Errors name what was wrong a
 never carry the token.
 
 Whose token it is comes from the caller: the issuer and audience it must name, the
-scopes there are, and a reader for the claims beyond the person and the scope
-(agent_token.py is this service's).
+scopes there are, and a reader for the claims beyond the person and the scope, all
+passed in by the product.
 """
 
 from __future__ import annotations

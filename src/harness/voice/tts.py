@@ -1,6 +1,6 @@
 """Text to speech over a provider that speaks one text per call, as ADK's LiveEgress.
 
-The provider is what the caller passes (a sibling module binds this service's): the
+The provider is what the caller passes, which binds the product's vendor: the
 ``speak`` and ``price_per_char`` callables, and the ``mime_type`` of the audio it sends.
 
 Text deltas are cut into sentences (``sentences.py``) and each one is spoken as soon as

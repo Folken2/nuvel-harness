@@ -3,8 +3,8 @@
 Plain ASGI rather than Starlette's BaseHTTPMiddleware: that one lets WebSockets past
 without looking, and ADK has one (/run_live).
 
-Whose token, what it opens and which bodies are bound to it come from the caller
-(agent_gate.py is this service's). All of it is required: a gate knows no route of
+Whose token, what it opens and which bodies are bound to it come from the caller, as
+the gate's arguments. All of it is required: a gate knows no route of
 its own, and no path is open unless the caller names it.
 """
 

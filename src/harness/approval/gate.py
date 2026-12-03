@@ -21,7 +21,7 @@ since that content may be what steered the model to it. A failed check there ask
 
 The gate is built with everything that is a product's: how a call reads as actions, the
 policy, the classifier, where an action's hints come from and whose key the classifier
-call goes on (``approval/product_rules.py`` builds this service's).
+call goes on. A product builds it from its own rules.
 """
 
 from __future__ import annotations

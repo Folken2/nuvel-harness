@@ -34,7 +34,16 @@ class UsageTally:
 
     @property
     def amount(self) -> float:
+        """Seconds or characters, for a tally of one kind. Seconds and characters don't add
+        up, so a tally of both kinds is refused: read ``amount_of`` for each."""
+        kinds = {call.kind for call in self.calls}
+        if len(kinds) > 1:
+            raise ValueError("this tally holds both kinds: read amount_of(kind) for each")
         return sum(call.amount for call in self.calls)
+
+    def amount_of(self, kind: Literal["speech_to_text", "text_to_speech"]) -> float:
+        """Seconds heard (speech to text) or characters spoken (text to speech)."""
+        return sum(call.amount for call in self.calls if call.kind == kind)
 
     @property
     def model(self) -> Optional[str]:

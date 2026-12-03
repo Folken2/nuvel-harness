@@ -1,15 +1,15 @@
 """The turn's skills, as ADK's ``SkillToolset``: built per turn from the person's plugins.
 
 The turn names the plugin versions this person has; the source it was built with
-(``../plugin_source.py``; this service's is the library's loader) reads them and
+(a ``../plugin_source.py`` source the product passes) reads them and
 ``PluginSkillRegistry`` holds their skills. Each turn gets a ``SkillToolset`` over
 them, kept for that turn's model calls.
 
 Only each skill's name and description go in the prompt (``EAGER``, ADK's catalog in
 the system instruction, with no ``list_skills`` call to spend). The body reaches the
 model when it calls ``load_skill``; resources and scripts the same way, by name.
-Scripts run in the code executor the toolset was built with (this service's is the
-code runner, ``script_executor.py``); with none, they can't run. A turn with no skills
+Scripts run in the code executor the toolset was built with, the product's sandbox;
+with none, they can't run. A turn with no skills
 gets neither the tools nor the catalog.
 
 A message that runs a slash command (``command.py``; the reader the toolset was built

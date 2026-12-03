@@ -2,7 +2,7 @@
 
 The meters, the writer and the stale sweep (meter.py, writer.py, stale.py) work against
 these two shapes. Where the rows are kept and where prices come from is the product's:
-this service's are Postgres over the web app's tables (store.py, catalogue.py).
+it implements both, over whatever database it keeps them in.
 """
 
 from __future__ import annotations

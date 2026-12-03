@@ -3,9 +3,10 @@
 from .endpointing import EndpointSettings
 from .stt import ClipSTT, DEFAULT_RATE
 from .tts import SentenceTTS
-from .usage import UsageSink, UsageTally
+from .usage import AudioUsage, UsageSink, UsageTally
 
 __all__ = [
+    "AudioUsage",
     "ClipSTT",
     "DEFAULT_RATE",
     "EndpointSettings",

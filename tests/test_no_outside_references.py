@@ -17,6 +17,9 @@ OUTSIDE = re.compile(
     r"|\b[TD]-\d+\b"
     r"|\bowner decision\b"
     r"|\bSection \d+(?:\.\d+)*,"
+    # A product's own pieces, as "this service's" points at them: the harness says what it
+    # expects (an argument, a setter) instead of naming a file outside the repo.
+    r"|\b[Tt]his service's"
 )
 
 
@@ -47,6 +50,12 @@ def test_no_text_cites_an_outside_document():
 def test_the_check_sees_a_citation():
     text = '"""Settled once (AB-12, KEY-3400, T-3, owner decision 2). See Section 4.1, "x"."""'
     assert _found(text) == ["AB-12", "KEY-3400", "T-3", "owner decision", "Section 4.1,"]
+
+
+def test_the_check_sees_a_pointer_at_a_products_file():
+    assert _found("(``product_rules.py`` builds this service's).") == ["this service's"]
+    # The running service itself is fine to name.
+    assert _found("a server this service may connect to") == []
 
 
 def test_the_check_leaves_standards_and_plain_text_alone():

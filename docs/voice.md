@@ -55,8 +55,9 @@ The provider calls themselves are the product's: it passes them in as callables.
 ### Usage
 
 - `UsageSink` is any `Callable[[AudioUsage], None]`. `UsageTally` is one: it keeps `calls`, and
-  gives `cost_usd` (the sum), `amount` (the sum of seconds and characters, so only meaningful
-  for one kind) and `model` (the last call's).
+  gives `cost_usd` (the sum), `amount` (seconds or characters, for a tally of one kind: a
+  tally of both raises `ValueError`), `amount_of(kind)` for each kind, and `model` (the last
+  call's).
 
 ## What it costs
 
@@ -118,6 +119,7 @@ passed as `on_usage`. No network, no model. The harness has no test file for thi
 | `DEFAULT_RATE` | 16000: the PCM rate assumed until a blob's mime type says otherwise. |
 | `EndpointSettings` | Loudness thresholds and timings for finding utterances. |
 | `SentenceTTS` | ADK `LiveEgress` that speaks a streamed reply one sentence per call. |
+| `AudioUsage` | One call's cost: its kind, model, provider cost and seconds or characters. |
 | `UsageSink` | `Callable[[AudioUsage], None]`: where each call's cost goes. |
 | `UsageTally` | A sink that adds up one request's calls. |
 | `pcm` | Submodule: `pcm.rate_of(mime_type, default)` and `pcm.duration_seconds(pcm, rate)`. |

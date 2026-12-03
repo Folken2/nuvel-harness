@@ -2,8 +2,8 @@
 
 A conversation's run does, when files are on. A run that is no conversation of the
 person's (a background task, in its own session) keeps none. When files are on and
-which runs are a conversation's is the product's to say: it sets the rule
-(``app_files.py`` is this service's). With no rule set, no run keeps files.
+which runs are a conversation's is the product's to say: it sets the rule at
+start-up. With no rule set, no run keeps files.
 """
 
 from __future__ import annotations

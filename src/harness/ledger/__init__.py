@@ -3,8 +3,8 @@
 ``connect`` gives it somewhere to write and somewhere to price from (``stores.py``);
 with nothing connected, nothing is recorded and runs go on as before. ``sweeping``
 runs the stale-work sweep beside a service, closing work left open
-(``stale.py``). Which database, and how long a run may take, are the product's settings:
-this service's start-up is ``from_env.py``.
+(``stale.py``). Which database, and how long a run may take, are the product's settings,
+passed to ``connect`` and the sweep at its start-up.
 """
 
 from __future__ import annotations
@@ -75,10 +75,12 @@ __all__ = [
     "one_call_at_a_time",
     "open_task_state",
     "overage",
+    "Prices",
     "REGISTRY",
     "RequestedModel",
     "RunStart",
     "settled_entry",
+    "Store",
     "sweeping",
     "TOOL",
     "UnregisteredKind",

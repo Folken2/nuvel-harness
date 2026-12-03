@@ -1,8 +1,8 @@
 """A slash command as a skill (M6-8): the turn has it loaded before the model's first call.
 
 What a command is comes in as a ``CommandRef``. The toolset is handed a ``CommandReader``
-that finds the turn's in its state (this service's is ``library/command.py``, which
-reads what the web app sent); nothing here knows where it came from. A ref is one of:
+that finds the turn's in its state, from whatever the product's client sent; nothing
+here knows where it came from. A ref is one of:
 
 - ``source="own"``: a prompt the person saved. Its text comes with the ref (``instructions``)
   and becomes a skill here.
