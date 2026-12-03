@@ -75,9 +75,44 @@ for a conversation or for good, and handing it in with each turn, is the product
   question; an allowance for this conversation skips neither. It is a lighter answer, and what
   the run read after it was given may be what led to the call.
 
+## Explain a decision
+
+`explain` answers "would this call ask, and why?" before an agent meets the case, and "why did
+that happen?" for a call already decided, from what was kept about it. It runs the gate's own
+layers in the gate's order: both call one sequence (`approval/layers.py`), so the answer is
+the gate's, not a copy of it. What needs a model isn't run: the classifier and the question
+whether the person asked for the call come back as `would_ask` unless their answers are
+given.
+
+```python
+from harness.approval import ActionReader, Allowance, ApprovalSettings
+from harness.approval.explain import explain
+
+settings = ApprovalSettings(allowed_here=frozenset({Allowance("update_record")}))
+result = explain(
+    policy,
+    ActionReader().actions_of("update_record", {"id": 7}),
+    hints={},
+    settings=settings,
+    asks_also=product_verdict,  # what the product's own check says, or None
+)
+result.result      # "asks"
+result.settled_by  # "product": allowed in this conversation, but only "always" lifts that
+for step in result.steps:  # one per layer, in the gate's order
+    print(step.layer, step.outcome, step.reason)
+```
+
+A step's outcome is `runs`, `asks` or `refused` where that layer settled the call, `passes`
+where it had nothing to say, `lifted` where it would have asked and an allowance for good took
+that away, `would_ask` where a model's answer decides, and `not_reached` after the call was
+settled. The other inputs say what the gate would know at run time: `handed_back` (the call
+came back from a background task), `risk` and `threshold`, `read_outside`, `authorised` and
+`authorisation_threshold`, and `in_task` with `hand_back` for a call inside a task.
+
 ## What it costs
 
 - A call the policy settles costs nothing extra: the rules are pure and make no network call.
+- `explain` costs nothing: it calls no model.
 - A call the policy leaves to the classifier costs one classifier call before the tool runs.
 - With `authorisation_threshold` set: one more classifier call for a call rated safe after
   outside content was read, and one for each card (unless that call was already rated, or is
@@ -188,6 +223,7 @@ would. `tests/test_approval_authorisation.py` does exactly this.
 | Name | What it is |
 | --- | --- |
 | `ApprovalGate` | Decides each call: run, or pause and ask. |
+| `explain`, `Explanation`, `Step` | Why the gate would run a call or ask: one step per layer, in the gate's order, and the layer that settled it. |
 | `ApprovalSettings`, `MODES` | A turn's mode (`smart`, `strict`, `off`) and what the person has allowed, for good and in this conversation. |
 | `Allowance` | One action allowed for a conversation: its key and the account it acts on. |
 | `Policy`, `Verdict` | The layered rules, and their answer (`run`, `ask` with a reason, or `classify`). `Policy.allowed_by_person` says whether the person has allowed every action of a call. |
