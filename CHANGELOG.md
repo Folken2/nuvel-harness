@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The public API is each package's
 `__all__`; a change that renames or removes one of those names is a breaking change.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-03
 
 The first release: the production layer around an agent built on Google's Agent Development
 Kit, as one `harness` package for Python 3.13 or later. Each package below has a page in
