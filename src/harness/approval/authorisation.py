@@ -22,6 +22,7 @@ from google.adk.events import Event
 from google.adk.labs.classifiers import Binary
 
 from ..runs.own_messages import is_own_message
+from ..runs.steering import is_run_written
 from .actions import Action
 from .provenance import MOVED_FILE
 
@@ -51,7 +52,7 @@ MESSAGES_LIMIT = 8_000
 
 
 def _text(event: Event) -> str:
-    if event.author != "user" or is_own_message(event) or event.content is None:
+    if event.author != "user" or is_own_message(event) or is_run_written(event) or event.content is None:
         return ""
     texts = [
         part.text.strip()

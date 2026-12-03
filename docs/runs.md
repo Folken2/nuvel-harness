@@ -75,7 +75,10 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
 - **The report comes back as data.** When a task ends, its report (its last message that
   called no tool, cut at 20,000 characters) joins the parent's run as a message. It is
   fenced between markers with a random nonce, marker lookalikes in the text are removed, and
-  the parent is told to treat it as information, not instructions. A task that finished
+  the parent is told to treat it as information, not instructions. Its event is marked as
+  the run's (`from_run`), with the tools whose answers the task read (`read_from`): the
+  approval gate never takes it for the person's words, and weighs it as outside content
+  when the task read anything from outside. A task that finished
   without a report reads as `failed`. A wait that is collecting the report, or a Stop, keeps
   it out of the inbox.
 - **After a restart** the resume route re-adopts a task's run from its session's marker, so

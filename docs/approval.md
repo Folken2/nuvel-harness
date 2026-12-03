@@ -30,9 +30,13 @@ The gate can ask two questions about a call, each answered by a classifier:
   the conversation since the person last wrote (`read_outside_since_person`) and the
   authorised question comes back below the threshold (reason `NOT_ASKED_FOR_REASON`), or fails.
   Only the person's own messages count as their word: never the call's arguments, a page, an
-  email, a document the agent read, a file they attached, or a note the agent wrote into their
-  turn (`person_messages`). Tools named in `inside` are ones whose answers carry no third-party
-  text, so reading them doesn't count as outside.
+  email, a document the agent read, a file they attached, a note the agent wrote into their
+  turn, or a message the run put into its own turn, such as a background task's report
+  (`person_messages`). A message the person sends while the turn runs ("Send now") is theirs.
+  Tools named in `inside` are ones whose answers carry no third-party text, so reading them
+  doesn't count as outside. A task's report counts as outside when the task read any tool
+  not in `inside`, and it doesn't end the search: what the run read before the report still
+  counts.
 - **A card says whether the person asked for it.** With `authorisation_threshold` set, every
   card's payload carries `authorised` (the probability, or None when unknown) and `asked_for`
   (whether it reached the threshold, or None).

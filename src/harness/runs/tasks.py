@@ -409,7 +409,14 @@ class TaskBoard:
             return
         parent = self._parent_run(task)
         if parent:
-            parent.inbox.put(Steer(id=f"{REPORT_ID_PREFIX}{task.id}", text=task.report()))
+            parent.inbox.put(
+                Steer(
+                    id=f"{REPORT_ID_PREFIX}{task.id}",
+                    text=task.report(),
+                    from_run=True,
+                    read_from=tuple(sorted(task.progress.read_from)),
+                )
+            )
 
     async def _create_session(self, key: RunKey, marker: dict[str, str]) -> None:
         app_name, user, session = key
