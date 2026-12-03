@@ -10,7 +10,7 @@ every connection. There the server settings are left out and the role's own
 settings apply (``ALTER ROLE ... SET``); the client limit holds on every host.
 
 Nothing here knows which hosts are poolers or where the limits are set: the
-caller passes the check and the values. ``db_limits.py`` is this service's.
+caller passes the check and the values.
 """
 
 from __future__ import annotations

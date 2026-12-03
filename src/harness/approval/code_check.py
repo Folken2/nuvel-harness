@@ -4,7 +4,7 @@ The classifier's verdict on run_code is advice (policy.second_check): code it ma
 let run unasked must also pass this. It fails closed, in two layers:
 
 - What code names from a module must be on the list it is checked against
-  (``Allowlist``; this service's is code_allowlist.py): every
+  (``Allowlist``, the product's): every
   import, and every attribute chain that starts at an imported name, is resolved to
   a dotted path (`np.linalg.inv` is `numpy.linalg.inv`) and checked. A module is
   never used whole (passed around, it could reach anything on it).

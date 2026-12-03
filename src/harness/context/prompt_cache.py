@@ -12,8 +12,7 @@ For hits, the prefix must stay byte-identical: the instruction only holds
 what is stable for a user over a day, and tools keep a fixed order.
 
 Whether the cache is on and its two numbers are the product's settings: this module
-is given them (``PromptCacheSettings``) and reads none. This service's are in
-``context_settings.py``.
+is given them (``PromptCacheSettings``) and reads none.
 """
 
 from __future__ import annotations

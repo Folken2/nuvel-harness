@@ -1,6 +1,6 @@
 """The limits the MCP plumbing runs under, handed to it by whoever builds a toolset.
 
-Nothing here reads a setting: ``limits_from_env.py`` fills one in from this service's.
+Nothing here reads a setting: the product fills one in from its own and passes it.
 """
 
 from __future__ import annotations

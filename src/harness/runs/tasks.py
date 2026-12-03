@@ -17,7 +17,7 @@ watching, a Stop ends it, and after a restart the web app resumes it through
 Like the registry, this is one process's memory: the record of a task is its session.
 
 Which state a task starts with is the service's to say (TaskSettings): this module
-names no state key of its own. This service's are in ./turn_tasks.py.
+names no state key of its own beyond the task's mark.
 """
 
 from __future__ import annotations

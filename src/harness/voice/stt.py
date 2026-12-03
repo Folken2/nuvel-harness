@@ -1,7 +1,7 @@
 """Speech to text over a provider that transcribes whole clips, as ADK's LiveIngress.
 
-The provider is the ``transcribe`` callable the caller passes (a sibling module binds
-this service's). It takes one clip at a time, so this finds the utterances itself
+The provider is the ``transcribe`` callable the caller passes, which binds the
+product's speech-to-text vendor. It takes one clip at a time, so this finds the utterances itself
 (``endpointing.py``) and sends each one when it ends. While a person speaks it sends
 the clip so far every ``partial_every_seconds``, one call at a time, for captions: at
 the cheapest models that is cents per hour. With ``endpoint=None`` the caller marks the

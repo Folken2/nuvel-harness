@@ -14,7 +14,7 @@ needs and nothing inside it, and takes each of those as ``ConsultHooks``:
   records it, and what an answered consultation says it cost.
 - Our own wording on when to ask (``consult_wording.py``).
 
-``tools/advisor.py`` supplies this service's.
+A product supplies the hooks and settings when it builds the toolset.
 """
 
 from __future__ import annotations

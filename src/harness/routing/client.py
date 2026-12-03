@@ -9,8 +9,8 @@ request too long for the model is sent once more with older tool results masked.
 
 What a request carries beyond that is handed in, since it is a router's or a product's
 business, not this client's: transforms of a call's arguments, and preferences, which
-are arguments the call goes without when an API doesn't take them
-(``routing/turn_client.py`` supplies this service's).
+are arguments the call goes without when an API doesn't take them. A product passes
+both in when it builds the client.
 """
 
 from __future__ import annotations
