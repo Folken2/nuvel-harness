@@ -43,9 +43,57 @@ class TaskToolLimits:
     max_running: Callable[[], int]
     max_per_turn: Callable[[], int]
     wait_max_seconds: Callable[[], float]
+    # Whether a task gets the person's apps, as the conversation does, with any call the
+    # approval gate would ask about handed back to the person. Fixed for the toolset's
+    # life: it decides what start_task's description says.
+    tasks_reach_apps: bool = False
 
 
 TaskTool = Callable[..., Any]
+
+_START_TASK_USE = """\
+Starts a background task: a separate agent does a self-contained job and reports back.
+
+Use it for work that takes many steps and doesn't need you in between, such as
+researching a question across several sources or drafting a document, while you
+go on with this conversation. Start several at once for independent pieces. """
+
+# What a task can't do, for a product whose tasks don't get the person's apps.
+_WITHOUT_APPS = """\
+Don't
+use it for something one or two tool calls answer, or for work on the person's
+apps or this conversation's files: a task has neither, and can't ask the person
+anything."""
+
+# And for one whose tasks do, with calls the approval gate asks about handed back.
+_WITH_APPS = """\
+Don't
+use it for something one or two tool calls answer, or for work on this
+conversation's files: a task doesn't have them, and can't ask the person anything.
+A task has the person's apps: it reads from them on its own, and anything that
+would change, send or delete something comes back to the person for approval
+before it runs."""
+
+_START_TASK_REST = """
+
+The task starts with nothing of this conversation: put everything it needs in the
+prompt, including what to look at, what to leave out and the form the report should
+take.
+
+It returns at once with a task_id. The report arrives later as a message starting
+"[Task report]". With nothing else to do, call wait_for_tasks rather than ending
+your turn.
+
+Args:
+  description: What the task is, in 3 to 8 words, shown to the person, such as
+    "Research competitor pricing".
+  prompt: The full instructions for the task.
+"""
+
+
+def start_task_description(tasks_reach_apps: bool) -> str:
+    """start_task's description, for tasks with or without the person's apps."""
+    return _START_TASK_USE + (_WITH_APPS if tasks_reach_apps else _WITHOUT_APPS) + _START_TASK_REST
 
 # The two tools that look at a task that is still going: the same answer twice is the
 # task taking its time, not a loop (runs/loop_guard.py).
@@ -57,28 +105,6 @@ def task_tools(limits: TaskToolLimits) -> tuple[TaskTool, TaskTool, TaskTool]:
     docstrings and arguments are what the model is shown."""
 
     async def start_task(description: str, prompt: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Starts a background task: a separate agent does a self-contained job and reports back.
-
-        Use it for work that takes many steps and doesn't need you in between, such as
-        researching a question across several sources or drafting a document, while you
-        go on with this conversation. Start several at once for independent pieces. Don't
-        use it for something one or two tool calls answer, or for work on the person's
-        apps or this conversation's files: a task has neither, and can't ask the person
-        anything.
-
-        The task starts with nothing of this conversation: put everything it needs in the
-        prompt, including what to look at, what to leave out and the form the report should
-        take.
-
-        It returns at once with a task_id. The report arrives later as a message starting
-        "[Task report]". With nothing else to do, call wait_for_tasks rather than ending
-        your turn.
-
-        Args:
-          description: What the task is, in 3 to 8 words, shown to the person, such as
-            "Research competitor pricing".
-          prompt: The full instructions for the task.
-        """
         scope = current_run_scope()
         if scope is None:
             return NO_RUN
@@ -108,6 +134,8 @@ def task_tools(limits: TaskToolLimits) -> tuple[TaskTool, TaskTool, TaskTool]:
         except TaskNotStarted as failed:
             return {"error": f"The task didn't start: {failed.detail}"}
         return {"task_id": task.id, "status": task.status, "started_at": task.run.started_at}
+
+    start_task.__doc__ = start_task_description(limits.tasks_reach_apps)
 
 
     def check_task(task_id: str) -> dict[str, Any]:
