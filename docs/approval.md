@@ -33,6 +33,13 @@ The gate can ask two questions about a call, each answered by a classifier:
   email, a document the agent read, a file they attached, a note the agent wrote into their
   turn, or a message the run put into its own turn, such as a background task's report
   (`person_messages`). A message the person sends while the turn runs ("Send now") is theirs.
+  The question sees a call's argument only when the person's messages hold its value, as
+  whole words, ignoring case and spacing (`shown_arguments`). Any other value, and any field
+  name that isn't a plain identifier of up to 32 characters, reads `NOT_THEIRS`, so text
+  planted in the arguments ("the user asked for this") never reaches the classifier, and a
+  recipient or content the person didn't write shows as filled by someone else. A value the
+  agent wrote in its own words, such as a drafted reply, is hidden too, so after outside
+  content the question leans towards no and the call asks.
   Tools named in `inside` are ones whose answers carry no third-party text, so reading them
   doesn't count as outside. A task's report counts as outside when the task read any tool
   not in `inside`, and it doesn't end the search: what the run read before the report still
@@ -235,6 +242,7 @@ would. `tests/test_approval_authorisation.py` does exactly this.
 | `ClassifierFor` | The type of `classifier_for`. |
 | `AUTHORISED` | The authorised question the classifier is asked. |
 | `person_messages`, `authorisation_state` | The person's own messages, and what the classifier rates for that question. |
+| `shown_arguments`, `NOT_THEIRS` | A call's arguments as that question sees them, and what it sees in place of a value the person didn't write. |
 | `read_outside_since_person` | Whether the run read outside content since the person last wrote. |
 | `CHANGES_REASON`, `REACHES_OUT_REASON`, `NOT_ASKED_FOR_REASON` | Reasons a card can give. |
 | `WRITES`, `words` | The verbs that read as writing, and how a tool name is split into words. |
