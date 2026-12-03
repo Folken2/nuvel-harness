@@ -42,6 +42,7 @@ from .entries import (
     MODEL,
     RequestedModel,
     operation_key,
+    recordable,
     served_model,
     settled_values,
     started_values,
@@ -137,6 +138,8 @@ def begin_attempt(model: Any) -> Optional[str]:
         new_call()
     kind, index, attempt, started = run.call  # type: ignore[misc]
     run.call = (kind, index, attempt + 1, started)
+    if not recordable(kind):
+        return None
     key = operation_key(run.context.run_id, kind, index, attempt)
     estimate = estimate_tokens(last_prompt_size=run.last_prompt_tokens)
     writer.start(

@@ -160,12 +160,16 @@ At start-up, before any run:
 
 1. Register a `Kind` for every operation kind the product records: `MODEL` always, `COMPACTION`
    with compaction, `IMAGE` for image calls, `TOOL` with `ToolLedgerPlugin`, and any kind passed
-   to `direct_call`. An unregistered kind raises `KeyError` when its row is built, which is in
-   the request path: the model call or tool callback fails.
+   to `direct_call`. `connect` checks them (step 3).
 2. Optionally say how model ids read with `REGISTRY.set_model_ids(ModelIds(...))`. Its four
    callables (`router_of`, `without_router`, `maker_of`, `through_router`) default to "no
    router, the prefix is the maker".
-3. Call `connect(store, catalogue)`, and run `sweeping` beside the service.
+3. Call `connect(store, catalogue, kinds=[...])` with every kind besides `MODEL` the product
+   writes, and run `sweeping` beside the service. With a store, `connect` raises
+   `UnregisteredKind` (a `KeyError`) naming each kind not registered yet, so a missing one
+   stops the service at start-up. A kind that still turns up unregistered mid-run, one
+   `connect` wasn't told about, never fails the call it meters: its rows are skipped and the
+   kind is logged once at error level.
 4. Add `LedgerPlugin(read_start)` and `ToolLedgerPlugin()` to the app, in the order
    [plugins](plugins.md) gives.
 
@@ -211,7 +215,7 @@ def read_start(state):
 
 
 async def lifespan(app):
-    ledger.connect(MyStore(pool), MyPrices(pool))  # the product's Store and Prices
+    ledger.connect(MyStore(pool), MyPrices(pool), kinds=[COMPACTION, TOOL])  # the product's Store and Prices
     async with ledger.sweeping(ceiling_seconds=3600):
         yield
 
@@ -276,7 +280,7 @@ pure function; the harness does not call it, and it never stops or charges anyth
 
 | Name | What it is |
 | --- | --- |
-| `connect(store, catalogue=None)` | Where rows go and prices come from; `None` turns recording off. |
+| `connect(store, catalogue=None, *, kinds=())` | Where rows go and prices come from; `None` turns recording off. With a store, raises `UnregisteredKind` unless `MODEL` and every one of `kinds` is registered. |
 | `sweeping(ceiling_seconds)` | Async context manager running the stale-work sweep; nothing without a store. |
 | `LedgerContext` | The interaction and run a call goes under, and who caused it. |
 | `RunStart` | What a run's ledger state starts from: context, rates, requested model, list rates. |
@@ -290,7 +294,8 @@ pure function; the harness does not call it, and it never stops or charges anyth
 | `settled_entry(row)` | A stored row as the input `billing.totals` takes. |
 | `RequestedModel(id, name)` | The catalogue model a call asked for, when it isn't the turn's. |
 | `Kind(event_type, operation_kind, feature, use_case)` | What a row of one operation kind carries. |
-| `LedgerRegistry` | Kinds, tool features, connected-app servers and model ids; `add_kind`, `add_tool`, `add_app_server`, `set_model_ids`. |
+| `LedgerRegistry` | Kinds, tool features, connected-app servers and model ids; `add_kind`, `add_tool`, `add_app_server`, `set_model_ids`, and `require`, which raises `UnregisteredKind` naming the kinds not registered. |
+| `UnregisteredKind` | A `KeyError` naming kinds the ledger was asked to write that nobody registered. |
 | `REGISTRY` | The registry the ledger writes with. |
 | `ModelIds` | How model ids name a router and a maker. |
 | `MODEL`, `COMPACTION`, `IMAGE`, `TOOL` | The ledger's own kind names. |
