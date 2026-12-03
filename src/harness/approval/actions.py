@@ -38,6 +38,9 @@ class Action:
     # False when the call's shape couldn't be read, so what it runs is unknown and
     # it asks (policy.py): a check that can't see an action never lets it run.
     readable: bool = True
+    # The account or connection it acts on, when the product's unpacking knows one: an
+    # answer for this conversation is scoped to it (settings.py ``Allowance``).
+    account: Optional[str] = None
 
 
 @dataclass(frozen=True)

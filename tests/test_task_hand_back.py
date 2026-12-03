@@ -17,7 +17,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.genai import types
 
 from harness import wire_names
-from harness.approval import Action, ActionReader, ApprovalGate, ApprovalSettings, Policy
+from harness.approval import Action, ActionReader, Allowance, ApprovalGate, ApprovalSettings, Policy
 from harness.approval.gate import IN_TASK_NOTE
 from harness.plugins import HandBackPlugin
 from harness.plugins.approval import ApprovalPlugin
@@ -292,11 +292,35 @@ def test_a_handed_back_call_asks_even_where_the_policy_would_run_it_unless_alway
         events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "lookup", {})), _say("report"))
         assert probe.ran == [] and len(_cards(events)) == 1
 
-        for settings in (ApprovalSettings(allowed=frozenset({"send_note"})), ApprovalSettings(mode="off")):
+        for settings in (
+            ApprovalSettings(allowed=frozenset({"send_note"})),
+            ApprovalSettings(mode="off"),
+            # Allowed in this conversation, where the product lets that cover a send.
+            ApprovalSettings(allowed_here=frozenset({Allowance("send_note")}), here_covers_always_ask=True),
+        ):
             probe = Probe([], _gate(hand_back=True, settings=settings), hand_back_plugin=True)
             await probe.start()
             events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "send_note", NOTE_ARGS)), _say("report"))
             assert probe.ran == [("send_note", NOTE_ARGS)] and _cards(events) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_handed_back_call_allowed_here_runs_and_one_allowed_only_once_asks():
+    async def scenario():
+        # lookup allowed in this conversation: handed back, it runs unasked.
+        here = ApprovalSettings(allowed_here=frozenset({Allowance("lookup")}))
+        probe = Probe([], _gate(hand_back=True, settings=here), hand_back_plugin=True)
+        await probe.start()
+        events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "lookup", {})), _say("report"))
+        assert probe.ran == [("lookup", {})] and _cards(events) == []
+
+        # A send allowed here, where the product doesn't let that cover a send: it asks.
+        here = ApprovalSettings(allowed_here=frozenset({Allowance("send_note")}))
+        probe = Probe([], _gate(hand_back=True, settings=here), hand_back_plugin=True)
+        await probe.start()
+        events = await _parent_turn(probe, OneHandBack(HandedBack("t1", "send_note", NOTE_ARGS)), _say("report"))
+        assert probe.ran == [] and len(_cards(events)) == 1
 
     asyncio.run(scenario())
 

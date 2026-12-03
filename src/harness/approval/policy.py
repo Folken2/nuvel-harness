@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Literal, Mapping, Optional
 
 from .actions import SERVER, Action, own_name
-from .settings import ApprovalSettings
+from .settings import Allowance, ApprovalSettings
 
 Kind = Literal["run", "ask", "classify"]
 
@@ -126,6 +126,29 @@ class Policy:
                 return verdict
         return None
 
+    def allowed_by_person(
+        self,
+        actions: list[Action],
+        hints: Mapping[str, frozenset[str]],
+        settings: ApprovalSettings,
+    ) -> bool:
+        """Whether the person has allowed every action of a call, for good or in this
+        conversation. An action that can't be read is never allowed. An allowance for the
+        conversation covers an action the policy always asks about only where the product
+        says so (``here_covers_always_ask``)."""
+        return bool(actions) and all(self._allowed(action, hints, settings) for action in actions)
+
+    def _allowed(self, action: Action, hints: Mapping[str, frozenset[str]], settings: ApprovalSettings) -> bool:
+        if not action.readable:
+            return False
+        if action.key in settings.allowed:
+            return True
+        if Allowance(action.key, action.account) not in settings.allowed_here:
+            return False
+        if settings.here_covers_always_ask:
+            return True
+        return self.verdict_of(action, hints.get(action.key, frozenset())).kind != "ask"
+
     def decide(
         self,
         actions: list[Action],
@@ -135,7 +158,7 @@ class Policy:
         """What the call as a whole does: it asks if any action asks."""
         if settings.mode == "off":
             return Verdict("run")
-        if actions and all(action.readable and action.key in settings.allowed for action in actions):
+        if self.allowed_by_person(actions, hints, settings):
             return Verdict("run")
         verdicts = [self.verdict_of(action, hints.get(action.key, frozenset())) for action in actions]
         asked = next((verdict for verdict in verdicts if verdict.kind == "ask"), None)

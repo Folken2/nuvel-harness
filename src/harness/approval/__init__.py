@@ -5,12 +5,13 @@ from .authorisation import AUTHORISED, authorisation_state, person_messages
 from .gate import NOT_ASKED_FOR_REASON, ApprovalGate, ClassifierFor, QuestionFor
 from .policy import CHANGES_REASON, Policy, REACHES_OUT_REASON, Verdict, WRITES, words
 from .provenance import read_outside_since_person
-from .settings import ApprovalSettings, MODES
+from .settings import Allowance, ApprovalSettings, MODES
 
 __all__ = [
     "Action",
     "ActionReader",
     "AGENT",
+    "Allowance",
     "ApprovalGate",
     "ApprovalSettings",
     "authorisation_state",
