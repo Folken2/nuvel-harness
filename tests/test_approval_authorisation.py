@@ -370,6 +370,33 @@ def test_a_report_doesnt_end_the_search_for_what_the_run_read_before_it():
     assert person_messages([_said("Hi"), outside_report, person]) == ["Hi", "Carry on"]
 
 
+def _answer(name: str, response: dict[str, object]) -> Event:
+    return Event(
+        invocation_id="run",
+        author="probe",
+        content=types.Content(
+            role="user",
+            parts=[types.Part(function_response=types.FunctionResponse(id="c1", name=name, response=response))],
+        ),
+    )
+
+
+def test_an_answer_the_product_vouches_for_is_inside_though_its_tool_is_not():
+    def sealed(response: types.FunctionResponse) -> bool:
+        return response.name == "compute" and (response.response or {}).get("sealed") is True
+
+    sealed_run = _answer("compute", {"sealed": True})
+    open_run = _answer("compute", {"stdout": "sealed: true"})
+
+    assert not read_outside_since_person([_said("Hi"), sealed_run], INSIDE, inside_answer=sealed)
+    assert read_outside_since_person([_said("Hi"), open_run], INSIDE, inside_answer=sealed)
+    # Without the rule, the tool's name decides, as before.
+    assert read_outside_since_person([_said("Hi"), sealed_run], INSIDE)
+    # It vouches for one answer only: what the run read before it still counts.
+    page = _answer("fetch_page", {})
+    assert read_outside_since_person([_said("Hi"), page, sealed_run], INSIDE, inside_answer=sealed)
+
+
 def _said(text: str, *, own: bool = False, author: str = "user") -> Event:
     if own:
         return own_message("run", text, None)
