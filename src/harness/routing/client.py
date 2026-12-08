@@ -7,6 +7,10 @@ overloaded server is waited out and sent again, then falls back the same way; a
 request too long for the model is sent once more with older tool results masked.
 ``routing/retry_policy.py`` decides each step.
 
+Where a product turns it on, each request's tool results go out leaned
+(``context/lean_results.py``): the text a tool wrote, without the JSON around it that
+only a program reads. Only the request changes, on every route alike.
+
 What a request carries beyond that is handed in, since it is a router's or a product's
 business, not this client's: transforms of a call's arguments, and preferences, which
 are arguments the call goes without when an API doesn't take them. A product passes
@@ -24,6 +28,7 @@ from typing import Any
 
 import litellm
 
+from ..context.lean_results import lean_tool_messages
 from ..context.masking import mask_old_tool_results
 from ..ledger import meter
 from ..ledger.client import MeteredLiteLLMClient
@@ -62,6 +67,10 @@ class ClientSettings:
     # a stalled stream ends the call instead of holding the run. A long answer that keeps
     # streaming is never cut. 0: no limit of ours, LiteLLM's own default applies.
     request_timeout_seconds: float = 0
+    # Send each tool result as the text its tool wrote, without the JSON envelope around
+    # it or a second copy of its data (context/lean_results.py). Off unless a product
+    # turns it on: it changes what the model reads, though nothing of what a tool said.
+    lean_tool_results: bool = False
 
 
 # (model, the call's arguments) -> the arguments to send.
@@ -114,6 +123,8 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         retry or a fallback is the same call's next attempt.
         """
         settings = self._settings()
+        if settings.lean_tool_results and isinstance(messages, list):
+            messages = lean_tool_messages(messages)
         if settings.request_timeout_seconds > 0 and "timeout" not in kwargs:
             kwargs = {**kwargs, "timeout": settings.request_timeout_seconds}
         route = current_route()

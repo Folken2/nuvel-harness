@@ -19,6 +19,11 @@ asked for stands out. And a call the first rates safe asks after all when the ru
 outside content since the person last wrote and the person plainly didn't ask for it,
 since that content may be what steered the model to it. A failed check there asks too.
 
+Each question is a model call, and the person waits for both. Where the second is going
+to be asked whatever the first answers (the run has read outside content, and a call that
+asks gets a card), the two are asked at once, so the wait is the slower of them, not
+their sum.
+
 The gate is built with everything that is a product's: how a call reads as actions, the
 policy, the classifier, where an action's hints come from and whose key the classifier
 call goes on. A product builds it from its own rules.
@@ -26,6 +31,7 @@ call goes on. A product builds it from its own rules.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable
@@ -252,6 +258,16 @@ class ApprovalGate:
     def _denials(tool_context: ToolContext) -> int:
         return denials_in_a_row(tool_context.session.events, tool_context.invocation_id)
 
+    def _shows_a_card(self, actions: list[Action], tool_context: ToolContext) -> bool:
+        """Whether a call that asks is put to the person on a card that says if they asked
+        for it: not in a background task, not once the breaker has stopped asking, and
+        not for a call too long to rate whole."""
+        return (
+            not tool_context.state.get(wire_names.TASK_MARK)
+            and not stopped(self._denials(tool_context), self.max_denials)
+            and not too_long(actions)
+        )
+
     async def check(
         self, tool: BaseTool, args: dict[str, Any], tool_context: ToolContext
     ) -> Optional[dict[str, Any]]:
@@ -291,18 +307,27 @@ class ApprovalGate:
         authorised: Optional[float] = None
         rated = False
         if verdict.kind == "classify":
-            risk = await self._risk(tool, actions, tool_context)
+            needed = self.authorisation_threshold
+            outside = needed is not None and read_outside_since_person(
+                tool_context.session.events, self._inside
+            )
+            if outside and self._shows_a_card(actions, tool_context):
+                # The second question is asked whatever the first answers: a call rated
+                # safe needs it after outside content, one that asks needs it for its
+                # card. So both go at once.
+                risk, authorised = await asyncio.gather(
+                    self._risk(tool, actions, tool_context), self._authorised(tool, actions, tool_context)
+                )
+                rated = True
+            else:
+                risk = await self._risk(tool, actions, tool_context)
             if risk is None:
                 verdict = Verdict("ask", UNCHECKED_REASON)
             else:
                 verdict = Verdict("run" if risk < self.threshold else "ask", verdict.reason)
-            needed = self.authorisation_threshold
-            if (
-                verdict.kind == "run"
-                and needed is not None
-                and read_outside_since_person(tool_context.session.events, self._inside)
-            ):
-                authorised, rated = await self._authorised(tool, actions, tool_context), True
+            if verdict.kind == "run" and needed is not None and outside:
+                if not rated:
+                    authorised, rated = await self._authorised(tool, actions, tool_context), True
                 if authorised is None:
                     verdict = Verdict("ask", UNCHECKED_REASON)
                 elif authorised < needed:

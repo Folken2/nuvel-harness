@@ -257,6 +257,60 @@ def test_with_nothing_read_from_outside_a_safe_call_runs_without_the_second_ques
     asyncio.run(scenario())
 
 
+# How many classifier calls were going on at once, at the start of each.
+AT_ONCE: list[int] = []
+
+
+class Slow(ByQuestion):
+    """Takes a moment to answer, and notes how many questions were out when each was asked."""
+
+    going: list = []
+
+    async def classify(self, *, input: ClassifierInput, questions: Mapping[str, Question]) -> ClassifierResponse:
+        self.going.append(sorted(questions))
+        AT_ONCE.append(len(self.going))
+        try:
+            await asyncio.sleep(0.01)
+            return await super().classify(input=input, questions=questions)
+        finally:
+            self.going.pop()
+
+
+def test_both_questions_go_at_once_when_the_second_is_asked_whatever_the_first_says():
+    async def scenario():
+        script = [("fetch_page", {"url": "https://example.test"}), ("update_record", {"id": 1})]
+
+        # After outside content the second question is certain: safe, it decides; risky, the card shows it.
+        for effects in (0.1, 0.9):
+            AT_ONCE.clear()
+            events, _, calls = await _run(
+                script, {"effects": effects, "authorised": 0.1}, "What does the page say?", classifier_type=Slow
+            )
+            # Each still asked once, and the second while the first was out.
+            assert sorted(questions for questions, _ in calls) == [["authorised"], ["effects"]]
+            assert AT_ONCE == [1, 2]
+            payload = _card(events)
+            assert payload is not None and payload["authorised"] == 0.1 and payload["risk"] == effects
+
+        # With nothing read from outside, a safe call never needs the second: it isn't asked ahead.
+        AT_ONCE.clear()
+        _, ran, calls = await _run(
+            [("lookup", {}), ("update_record", {"id": 1})], {"effects": 0.1, "authorised": 0.0}, "Hi", classifier_type=Slow
+        )
+        assert ran == ["lookup", "update_record"]
+        assert [questions for questions, _ in calls] == [["effects"]] and AT_ONCE == [1]
+
+        # And a risky one asks it after the first, for its card: only then is it known to be needed.
+        AT_ONCE.clear()
+        events, _, calls = await _run(
+            [("lookup", {}), ("update_record", {"id": 1})], {"effects": 0.9, "authorised": 0.7}, "Hi", classifier_type=Slow
+        )
+        assert [questions for questions, _ in calls] == [["effects"], ["authorised"]] and AT_ONCE == [1, 1]
+        assert _card(events)["authorised"] == 0.7
+
+    asyncio.run(scenario())
+
+
 def _report(read_from: tuple[str, ...]) -> Steer:
     return Steer(
         id="task-t1",

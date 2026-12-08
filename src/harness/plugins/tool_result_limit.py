@@ -25,7 +25,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 
-from ..context.tool_results import fits, leaves_out, result_size, result_text, trim_tool_result
+from ..context.tool_results import leaves_out, result_size, result_text, trim_tool_result
 from ..files.tool_result_copy import keep_whole
 
 logger = logging.getLogger(__name__)
@@ -58,17 +58,21 @@ class ToolResultLimitPlugin(BasePlugin):
                 f"{result_size(compacted):,}",
             )
             result = compacted
-        if fits(result, self.max_chars):
+        if self.max_chars <= 0:
+            return compacted
+        # Measured once: every result is, and a large one costs the most to measure.
+        size = result_size(result)
+        if size <= self.max_chars:
             return compacted
         saved_as = None
         text = result_text(result)
         if tool.name != self.reader and leaves_out(text, self.max_chars):
             saved_as = await keep_whole(tool_context, tool.name, text)
-        trimmed = trim_tool_result(result, self.max_chars, saved_as, reader=self.reader)
+        trimmed = trim_tool_result(result, self.max_chars, saved_as, reader=self.reader, size=size)
         logger.info(
             "trimmed %s result from %s to %s chars, %s",
             tool.name,
-            f"{result_size(result):,}",
+            f"{size:,}",
             f"{self.max_chars:,}",
             f"kept whole as {saved_as}" if saved_as else "not kept whole",
         )

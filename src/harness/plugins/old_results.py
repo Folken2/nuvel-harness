@@ -10,6 +10,9 @@ A batch whose results can't all be saved isn't masked: nothing the model can't r
 back is taken out of a conversation that keeps files. A run that keeps none (a
 background task) is masked with a note that says so.
 
+While the session has no mark and the prompt is under the trigger, nothing can be masked,
+and no result is read: most model calls of most runs.
+
 The size history is rolled up at is the run's own (``plugins/context_budget.py``), read
 from the invocation; ``fallback_threshold`` stands in when compaction is off.
 """
@@ -24,7 +27,16 @@ from google.adk.agents.callback_context import CallbackContext
 from google.adk.models import LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 
-from ..context.old_results import MARK_KEY, MaskSettings, Result, masked, next_mark, results_of, to_mask
+from ..context.old_results import (
+    MARK_KEY,
+    MaskSettings,
+    Result,
+    due,
+    masked,
+    next_mark,
+    results_of,
+    to_mask,
+)
 from ..files.conversation_files import keeps_files
 from ..files.tool_result_copy import keep_masked, masked_copy_name
 
@@ -34,7 +46,7 @@ logger = logging.getLogger(__name__)
 def _opening(result: Result) -> str:
     return (
         "[Earlier tool result shortened to keep the conversation within the model's "
-        f"context: it was {len(result.text):,} characters, and its start is shown."
+        f"context: it was {result.chars:,} characters, and its start is shown."
     )
 
 
@@ -59,15 +71,17 @@ class OldResultsPlugin(BasePlugin):
     async def before_model_callback(
         self, *, callback_context: CallbackContext, llm_request: LlmRequest
     ) -> Optional[LlmResponse]:
+        state = callback_context.state
+        mark = state.get(MARK_KEY)
+        prompt_tokens = self._last_prompt_tokens(callback_context)
+        threshold = self._threshold(callback_context)
+        if mark is None and not due(prompt_tokens, threshold, self._settings):
+            return None
         results = results_of(llm_request.contents, self._never)
         if not results:
             return None
-        state = callback_context.state
-        mark = state.get(MARK_KEY)
         keeps = keeps_files(state)
-        moved = next_mark(
-            results, mark, self._last_prompt_tokens(callback_context), self._threshold(callback_context), self._settings
-        )
+        moved = next_mark(results, mark, prompt_tokens, threshold, self._settings)
         if moved is not None:
             batch = to_mask(results, moved, after=mark)
             if not keeps or await self._all_saved(callback_context, batch):
@@ -80,7 +94,9 @@ class OldResultsPlugin(BasePlugin):
                 )
         going = to_mask(results, mark)
         if going:
-            llm_request.contents = masked(llm_request.contents, going, lambda result: self._note(result, keeps))
+            # A method, the same at every call: a result's preview is then made once.
+            note = self._note_of_saved if keeps else self._note_of_unsaved
+            llm_request.contents = masked(llm_request.contents, going, note)
         return None
 
     async def _all_saved(self, context: CallbackContext, batch: list[Result]) -> bool:
@@ -105,6 +121,14 @@ class OldResultsPlugin(BasePlugin):
             f"{_opening(result)} The rest wasn't kept. Work from what is shown; if you need what was "
             "cut, call the tool again only when doing so changes nothing (a search, a read).]"
         )
+
+    def _note_of_saved(self, result: Result) -> str:
+        """The note in a conversation that keeps files: it names the saved copy."""
+        return self._note(result, keeps=True)
+
+    def _note_of_unsaved(self, result: Result) -> str:
+        """The note in a run that keeps no files: the rest is gone."""
+        return self._note(result, keeps=False)
 
     def _threshold(self, context: CallbackContext) -> int:
         config = context.get_invocation_context().events_compaction_config

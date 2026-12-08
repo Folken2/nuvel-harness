@@ -89,6 +89,28 @@ jobs:
       - run: uv pip freeze
       - run: pytest -q
 
+  # What a long turn costs, against benchmarks/baseline.json: a prompt, the billed tokens or
+  # a streamed chunk that is no longer the size the baseline says fails, larger or smaller.
+  # Times aren't judged here: a shared runner's clock says little, and
+  # benchmarks/check.py --against compares them on one machine.
+  benchmark:
+    name: benchmark against its baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install --upgrade .
+      - name: The sizes are what the baseline says
+        # bash by name, so that a failing check fails the step through the pipe.
+        shell: bash
+        run: python benchmarks/check.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
   package:
     runs-on: ubuntu-latest
     steps:

@@ -61,6 +61,41 @@ harness relates to ADK.
 The harness never reads the environment: settings are passed in, so one process can hold two
 configurations and a test never depends on the shell it runs in.
 
+## What a long turn costs
+
+`benchmarks/long_turn.py` runs one conversation of three turns and sixty model steps through
+the real ADK runner, with a scripted model and stand-ins for six connected servers of 25
+tools each, and measures it three ways:
+
+| Per conversation | Plain ADK | With the harness | Harness, lean tool results |
+| --- | ---: | ---: | ---: |
+| Prompt tokens sent | 40.4 million | 4.85 million | 3.70 million |
+| Input tokens billed, with a prompt cache | 5.51 million | 1.47 million | 1.10 million |
+| Largest single prompt | 1,284,000 | 139,000 | 105,000 |
+| Event-loop time per model step | 21.0 ms | 11.2 ms | 11.5 ms |
+| Bytes per streamed chunk | 360 | 392 | 392 |
+
+The model and the tools are scripted, so the times are the loop's own work (on one machine:
+compare the columns, not the milliseconds) and the tokens are what would be sent. Whether a
+model works as well with a smaller prompt is a question for an eval with a real one. Lean
+tool results are off unless a product turns them on ([docs/context.md](docs/context.md)).
+Most of the difference from plain ADK is the tool gateway, which declares a few tools at a
+call where ADK declares all 150, and the masking of old tool results.
+
+`benchmarks/check.py` is what to run after a change. It measures the harness's two columns
+and compares them with the figures committed in `benchmarks/baseline.json`:
+
+```bash
+.venv/bin/python benchmarks/check.py                  # the sizes, against the baseline
+.venv/bin/python benchmarks/check.py --update         # a meant change: record the new figures
+.venv/bin/python benchmarks/check.py --against main   # against another commit, times too
+```
+
+The sizes (prompt tokens, billed tokens, the largest prompt, a chunk's bytes) come out the
+same on every machine, so the check fails when one is past half a percent from the
+baseline, either way. Times can only be compared on one machine: `--against` measures the
+other commit there too, turn about with yours.
+
 ## Design rules
 
 The test suite enforces the first three:

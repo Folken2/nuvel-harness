@@ -17,23 +17,29 @@ Three rules keep it cheap and safe:
 
 Pure, on the request's contents: the session keeps every result whole, and so does the
 file the plugin saves (``plugins/old_results.py``), which the note names.
+
+A result is found by its key at every later call, so its text is read once per result and
+kept beside it (``result_text.py``), not once per call: a ``Result`` holds the text's
+length and start, and reads the whole again only when asked (to save it). Until the
+prompt nears the size, no result is read at all.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from google.genai import types
+
+from .. import result_text
+from ..once_per_object import OncePerObject
 
 # The session state key the mark is kept under. Saved with the session, unlike the
 # agent's other state (run_state.py), so the next turn masks the same results.
 MARK_KEY = "agent_masked_until"
 # What a masked result keeps of its start, so the model still sees what it was.
-PREVIEW_CHARS = 200
+PREVIEW_CHARS = result_text.START_CHARS
 # A result under this isn't worth a note of about the same size.
 MIN_MASKED_CHARS = 1_000
 
@@ -57,14 +63,24 @@ class Result:
     part: int
     key: str
     name: str
-    text: str
+    # Of its text: how long it is, and its first ``PREVIEW_CHARS`` characters.
+    chars: int
+    preview: str
     # In the step the model is on: never masked.
     newest_step: bool
     maskable: bool
+    # What the tool returned, which ``text`` is read from.
+    response: Any = field(repr=False, compare=False)
+
+    @property
+    def text(self) -> str:
+        """The whole result as text. Read again at each use: what is kept is its length
+        and its start, and only a result being saved needs the rest."""
+        return result_text.text_of(self.response)
 
     @property
     def tokens(self) -> int:
-        return tokens_of(len(self.text))
+        return tokens_of(self.chars)
 
     @property
     def saving(self) -> int:
@@ -77,13 +93,15 @@ def tokens_of(chars: int) -> int:
     return chars // 4
 
 
-def _text(response: Any) -> str:
-    return json.dumps(response, default=str, ensure_ascii=False, sort_keys=True)
+# How much of a result's digest its key is. The key is the mark a session keeps and part
+# of the name a saved copy is read by, so it reads the same at every later call.
+_KEY_CHARS = 24
 
 
-def _key(call_id: Optional[str], name: str, text: str) -> str:
-    digest = hashlib.sha256(f"{call_id or ''}\x00{name}\x00{text}".encode()).hexdigest()
-    return digest[:24]
+def due(last_prompt_tokens: Optional[int], threshold: int, settings: MaskSettings) -> bool:
+    """Whether the run's last prompt reached the size at which older results are masked.
+    With no model call yet, it hasn't."""
+    return last_prompt_tokens is not None and last_prompt_tokens >= settings.trigger * threshold
 
 
 def results_of(contents: list[types.Content], never: Collection[str] = ()) -> list[Result]:
@@ -100,16 +118,18 @@ def results_of(contents: list[types.Content], never: Collection[str] = ()) -> li
     results = []
     for index, position, response in found:
         name = response.name or ""
-        text = _text(response.response)
+        read = result_text.read(response)
         results.append(
             Result(
                 content=index,
                 part=position,
-                key=_key(response.id, name, text),
+                key=read.call_digest[:_KEY_CHARS],
                 name=name,
-                text=text,
+                chars=read.chars,
+                preview=read.start[:PREVIEW_CHARS],
                 newest_step=index > last_model,
-                maskable=name not in never and len(text) >= MIN_MASKED_CHARS,
+                maskable=name not in never and read.chars >= MIN_MASKED_CHARS,
+                response=response.response,
             )
         )
     return results
@@ -126,16 +146,16 @@ def marked(results: list[Result], mark: Optional[str]) -> int:
 def next_mark(
     results: list[Result],
     mark: Optional[str],
-    prompt_tokens: Optional[int],
+    last_prompt_tokens: Optional[int],
     threshold: int,
     settings: MaskSettings,
 ) -> Optional[str]:
     """The new mark when a further batch should be masked now; None to leave it.
 
-    ``prompt_tokens`` is what the run's last model call was sent, as the provider
-    counted it; with none yet, nothing is masked.
+    ``last_prompt_tokens`` is what the run's last model call was sent, as the provider
+    counted it; with no call yet, nothing is masked.
     """
-    if prompt_tokens is None or prompt_tokens < settings.trigger * threshold:
+    if not due(last_prompt_tokens, threshold, settings):
         return None
     start = marked(results, mark)
     # The newest results stay whole: the step the model is on, then what fits the share.
@@ -159,11 +179,37 @@ def to_mask(results: list[Result], mark: Optional[str], after: Optional[str] = N
     return [result for result in results[marked(results, after) : marked(results, mark)] if result.maskable]
 
 
+# The preview each masked result goes out as, made once per result: every later call then
+# sends the same object, so what reads the request after this (a digest, a size) reads a
+# preview once too, and its note is written once. Kept under the ``note`` it was made
+# with, one at a time: the same callable (a method, not a new lambda at each call) gets
+# the kept preview back.
+_previews: OncePerObject[types.FunctionResponse, dict[Any, types.FunctionResponse]] = OncePerObject(
+    lambda response: {}, result_text.shape
+)
+
+
+def _preview(
+    response: types.FunctionResponse, result: Result, note: Callable[[Result], str]
+) -> types.FunctionResponse:
+    made = _previews(response)
+    try:
+        preview = made.get(note)
+    except TypeError:  # a note that can't be a key: nothing is kept for it
+        made, preview = {}, None
+    if preview is None:
+        preview = response.model_copy(update={"response": {"preview": result.preview, "note": note(result)}})
+        made.clear()
+        made[note] = preview
+    return preview
+
+
 def masked(
     contents: list[types.Content], results: list[Result], note: Callable[[Result], str]
 ) -> list[types.Content]:
     """The contents with each of ``results`` as its preview and its note. Contents and
-    parts that change are new objects: a request shares its parts with the session."""
+    parts that change are new objects: a request shares its parts with the session.
+    ``note`` says the same for the same result every time it is asked."""
     by_content: dict[int, dict[int, Result]] = {}
     for result in results:
         by_content.setdefault(result.content, {})[result.part] = result
@@ -174,11 +220,7 @@ def masked(
             response = parts[position].function_response
             assert response is not None
             parts[position] = parts[position].model_copy(
-                update={
-                    "function_response": response.model_copy(
-                        update={"response": {"preview": result.text[:PREVIEW_CHARS], "note": note(result)}}
-                    )
-                }
+                update={"function_response": _preview(response, result, note)}
             )
         sent[index] = contents[index].model_copy(update={"parts": parts})
     return sent

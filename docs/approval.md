@@ -129,6 +129,10 @@ came back from a background task), `risk` and `threshold`, `read_outside`, `auth
   outside content was read, and one for each card (unless that call was already rated, or is
   too long to rate). The person's messages sent with it are the newest that fit, each cut to
   2,000 characters and 8,000 in all.
+- The person waits for those calls before the tool runs or its card shows. After outside
+  content was read, a call that gets a card when it asks needs both questions whatever the
+  first one answers, so they are asked at once and the wait is the slower of the two, not
+  their sum (`tests/test_approval_authorisation.py`). The number of calls is the same.
 - A call that asks pauses the run until the person answers. Run the app with
   `ResumabilityConfig(is_resumable=True)` so the answer resumes the same run.
 

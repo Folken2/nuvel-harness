@@ -73,6 +73,12 @@ settings and passes them in.
 - **`run_state.ALL`** is every state key the harness keeps for itself during one
   invocation. All are ADK `temp:` keys, so none is ever saved, and a client neither sends
   nor reads them.
+- **Nothing is put in state before a model call.** What a plugin needs from a call's
+  request when its reply comes (the tools the reply's calls are read against, which of
+  them took the plan field) is kept in the plugin's own memory, per run and agent, and
+  dropped when the run ends. ADK copies state written before a model call onto every
+  chunk of a streamed reply, so a key kept there is sent to the client again with every
+  few words (`tests/test_call_memory.py`).
 
 ### `agent_without_identity`
 

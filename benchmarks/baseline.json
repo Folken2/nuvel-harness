@@ -1,0 +1,38 @@
+{
+  "with the harness": {
+    "model_calls": 60,
+    "summaries": 0,
+    "stream_chunks": 801,
+    "stream_bytes_per_chunk": 392,
+    "prompt_tokens": 4852412,
+    "billed_input_tokens": 1474546,
+    "cache_read_share": 0.823,
+    "cache_breaks": 9,
+    "billed_new_content": 554400,
+    "billed_cache_reads": 399215,
+    "billed_again_after_a_tool_load": 272582,
+    "billed_again_after_masking": 248349,
+    "tool_tokens_per_call": 5291,
+    "instruction_tokens_per_call": 3106,
+    "result_tokens": 4122696,
+    "largest_prompt": 139357
+  },
+  "harness, lean results": {
+    "model_calls": 60,
+    "summaries": 0,
+    "stream_chunks": 801,
+    "stream_bytes_per_chunk": 392,
+    "prompt_tokens": 3695859,
+    "billed_input_tokens": 1099364,
+    "cache_read_share": 0.828,
+    "cache_breaks": 9,
+    "billed_new_content": 401130,
+    "billed_cache_reads": 306127,
+    "billed_again_after_a_tool_load": 212488,
+    "billed_again_after_masking": 179620,
+    "tool_tokens_per_call": 5291,
+    "instruction_tokens_per_call": 3106,
+    "result_tokens": 2966143,
+    "largest_prompt": 104679
+  }
+}
