@@ -29,11 +29,16 @@ The scripted model makes the same calls whatever it is sent, so two versions of 
 harness are compared on the same work. Whether a model would work as well with what it
 is sent is not something this can say: that takes a real model and an eval.
 
+Ids the harness and ADK make up come from a fixed seed here, so every figure but the two
+times is the same at every run, on every machine. ``check.py`` compares them with the
+committed ``baseline.json``, and that is what to run after a change.
+
 Run from the repository root:
 
     .venv/bin/python benchmarks/long_turn.py
     .venv/bin/python benchmarks/long_turn.py --profile     # where the loop time goes
     .venv/bin/python benchmarks/long_turn.py --json out.json
+    .venv/bin/python benchmarks/long_turn.py --no-plain    # the harness only: much quicker
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ import pstats
 import random
 import re
 import time
+import uuid
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -657,9 +663,23 @@ _ASKS = [
 ]
 
 
+# Ids the harness and ADK make up (a call's, a saved copy's name) are written into the
+# prompt, and random hex doesn't always take the same number of tokens. Here they come from
+# a seed that every conversation starts again, so the same code always counts the same.
+_IDS = random.Random()
+
+
+def _seeded_uuid4() -> uuid.UUID:
+    return uuid.UUID(int=_IDS.getrandbits(128), version=4)
+
+
+uuid.uuid4 = _seeded_uuid4
+
+
 async def _converse(app: App, deferring: bool, on_event: Optional[Callable[[Any], None]] = None) -> float:
     """One conversation; the wall time of its turns."""
     global _STEPS
+    _IDS.seed("ids")
     turns = script(deferring)
     _STEPS = [step for turn in turns for step in turn]
     METER.model_calls = METER.summaries = 0
@@ -944,25 +964,36 @@ def _figures(timing: Timing, inside: float, chunks: tuple[int, int], tokens: Tok
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--repeats", type=int, default=5, help="timed runs of each assembly; the fastest counts")
-    parser.add_argument("--profile", action="store_true", help="print where the harness's loop time goes")
-    parser.add_argument("--json", help="also write the figures to this file")
-    args = parser.parse_args()
-    logging.disable(logging.CRITICAL)
-
+def measure(repeats: int, plain: bool = True) -> dict[str, dict[str, Any]]:
+    """The figures of each assembly, by its name. Without ``plain`` only the harness's are
+    measured: plain ADK's are the larger half of the work and say nothing about a change
+    to the harness."""
     assemblies = {"plain ADK": (plain_adk, False), "with the harness": (with_harness, True)}
     figures: dict[str, Any] = {}
     for name, (build, deferring) in assemblies.items():
-        timing = timed(build, deferring, args.repeats)
-        inside = inside_harness(build, deferring, args.repeats)
+        if build is plain_adk and not plain:
+            continue
+        timing = timed(build, deferring, repeats)
+        inside = inside_harness(build, deferring, repeats)
         chunks = streamed(build, deferring)
         requests = requests_of(build, deferring)
         figures[name] = _figures(timing, inside, chunks, counted(requests))
         lean = lean_pass()
         if build is with_harness and lean is not None:
             figures["harness, lean results"] = _figures(timing, inside, chunks, counted(requests, lean))
+    return figures
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("--repeats", type=int, default=5, help="timed runs of each assembly; the fastest counts")
+    parser.add_argument("--no-plain", action="store_true", help="measure the harness only, not plain ADK beside it")
+    parser.add_argument("--profile", action="store_true", help="print where the harness's loop time goes")
+    parser.add_argument("--json", help="also write the figures to this file")
+    args = parser.parse_args()
+    logging.disable(logging.CRITICAL)
+
+    figures = measure(args.repeats, plain=not args.no_plain)
     width = max(len(key) for key in next(iter(figures.values())))
     print(f"{'':{width}}  " + "  ".join(f"{name:>22}" for name in figures))
     for key in next(iter(figures.values())):

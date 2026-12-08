@@ -82,6 +82,20 @@ tool results are off unless a product turns them on ([docs/context.md](docs/cont
 Most of the difference from plain ADK is the tool gateway, which declares a few tools at a
 call where ADK declares all 150, and the masking of old tool results.
 
+`benchmarks/check.py` is what to run after a change. It measures the harness's two columns
+and compares them with the figures committed in `benchmarks/baseline.json`:
+
+```bash
+.venv/bin/python benchmarks/check.py                  # the sizes, against the baseline
+.venv/bin/python benchmarks/check.py --update         # a meant change: record the new figures
+.venv/bin/python benchmarks/check.py --against main   # against another commit, times too
+```
+
+The sizes (prompt tokens, billed tokens, the largest prompt, a chunk's bytes) come out the
+same on every machine, so the check fails when one is past half a percent from the
+baseline, either way. Times can only be compared on one machine: `--against` measures the
+other commit there too, turn about with yours.
+
 ## Design rules
 
 The test suite enforces the first three:

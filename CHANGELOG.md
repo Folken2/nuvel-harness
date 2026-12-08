@@ -24,6 +24,12 @@ figures below are from it, before and after.
 - `benchmarks/long_turn.py`: loop time, time inside the harness, streamed bytes, prompt
   tokens, billed input tokens and cache breaks of one long conversation, for plain ADK,
   for the harness, and for the harness with lean tool results.
+- `benchmarks/check.py` and `benchmarks/baseline.json`: the benchmark as a check to run
+  after any change. The sizes it measures (prompt tokens, billed input tokens, the largest
+  prompt, a streamed chunk's bytes) are the same on every machine, so they are compared
+  with the committed baseline and a difference past half a percent fails, either way;
+  `--update` records a meant change. `--against <commit>` measures that commit on the same
+  machine and compares the loop's time too. CI runs the check against the baseline.
 - Modules inside the package, none of them part of the public API: `call_memory` (what a
   plugin keeps of a model call from its request to its reply), `once_per_object` and
   `once_per_text` (a reading kept beside what it was read from), `result_text` (a tool

@@ -254,6 +254,9 @@ uses `fallback_threshold` when compaction is off. Plugin order rules are in
 - **What a long turn costs, measured.** `benchmarks/long_turn.py` runs sixty model steps on
   a scripted model with and without the harness and prints the prompt tokens sent, what a
   provider would bill for them with its cache, and where the cached prefix broke.
+  `benchmarks/check.py` compares those sizes with the committed `benchmarks/baseline.json`
+  and fails when one has moved: a change to masking, to a note's wording or to what is
+  declared shows there before it reaches a model.
 - **No file store needed.** With no files rule set (see [files](files.md)), no run keeps
   files: masking and cutting still happen, with a note that the rest wasn't kept, and no
   artifact service is touched.
