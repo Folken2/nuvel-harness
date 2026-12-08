@@ -12,6 +12,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 
+from ..described import clean_schema
 from .mount_rules import DEFAULT_RULES, MountRules
 from .unavailable import UnavailableTools
 
@@ -85,6 +86,8 @@ class TimedTool(BaseTool):
         self._refused_words = "that tool" if rules.many_apps else "it"
         # Where a page this tool's server attaches can be read (MCP Apps); None for none.
         self.page_source = page_source
+        self._cached_declaration: Optional[types.FunctionDeclaration] = None
+        self._declaration_cached = False
 
     @property
     def _refused_key(self) -> str:
@@ -104,7 +107,18 @@ class TimedTool(BaseTool):
         )
 
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
-        return self._tool._get_declaration()
+        if not self._declaration_cached:
+            declaration = self._tool._get_declaration()
+            if declaration is not None and isinstance(declaration.parameters_json_schema, dict):
+                declaration = declaration.model_copy(
+                    update={"parameters_json_schema": clean_schema(declaration.parameters_json_schema)}
+                )
+            self._cached_declaration = declaration
+            self._declaration_cached = True
+        if self._cached_declaration is None:
+            return None
+        # Shallow copy: ADK only mutates top-level attributes (such as `name` when prefixing).
+        return self._cached_declaration.model_copy()
 
     def _no_answer(self) -> dict[str, Any]:
         return _no_answer(self._shown_as, self._refused_words, self._call_timeout_seconds)

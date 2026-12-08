@@ -39,19 +39,31 @@ class DeferredTools:
 
     def __init__(self) -> None:
         self._runs: OrderedDict[str, dict[int, dict[str, BaseTool]]] = OrderedDict()
+        self._merged: dict[str, dict[str, BaseTool]] = {}
 
     def put(self, invocation_id: str, source: int, tools: dict[str, BaseTool]) -> None:
         sources = self._runs.setdefault(invocation_id, {})
-        sources[source] = tools
+        if sources.get(source) is not tools:
+            sources[source] = tools
+            self._merged.pop(invocation_id, None)
         self._runs.move_to_end(invocation_id)
         while len(self._runs) > _RUNS_KEPT:
-            self._runs.popitem(last=False)
+            dropped, _ = self._runs.popitem(last=False)
+            self._merged.pop(dropped, None)
 
     def of(self, invocation_id: str) -> dict[str, BaseTool]:
+        cached = self._merged.get(invocation_id)
+        if cached is not None:
+            return cached
+        sources = self._runs.get(invocation_id)
+        if not sources:
+            return {}
         merged: dict[str, BaseTool] = {}
-        for tools in self._runs.get(invocation_id, {}).values():
+        for tools in sources.values():
             merged.update(tools)
+        self._merged[invocation_id] = merged
         return merged
 
     def forget(self, invocation_id: str) -> None:
         self._runs.pop(invocation_id, None)
+        self._merged.pop(invocation_id, None)

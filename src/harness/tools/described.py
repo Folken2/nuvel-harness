@@ -16,18 +16,19 @@ stands; the ``Args:`` entry for it is dropped. Limits and fixed sets go in the s
 too (``Literal``, ``Field(ge=..., le=...)``), and pydantic puts them in the schema.
 
 A tool is declared at every model call, and its declaration comes out the same each time.
-So the described one is kept with the tool, beside the declaration of ADK's it was made
-from: ADK is still asked at each call, and the tool is described again only when what
-ADK answers has changed. Each call gets a copy, as ADK gives one: whoever asks may change
-what they get (a prefix on its name, a field added).
+So the described one is kept with the tool, keyed on what ADK's own declaration depends
+on: ADK is asked again only when the function, its docstring, its options or ADK's method
+changes. Each call gets a fresh copy (built directly from the JSON schema tree instead of
+``copy.deepcopy``), so a caller can still prefix its name or add a field safely.
 """
 
 from __future__ import annotations
 
-import copy
 import re
+from collections.abc import Callable
 from typing import Any, Optional
 
+from google.adk.features import FeatureName, is_feature_enabled
 from google.adk.tools import FunctionTool, LongRunningFunctionTool
 from google.genai import types
 
@@ -76,20 +77,21 @@ def split_args(doc: str) -> tuple[str, dict[str, str]]:
     return description, {name: " ".join(part for part in parts if part) for name, parts in entries.items()}
 
 
-def _plain(schema: Any) -> Any:
-    """The schema without pydantic's titles and with optional types as the type alone."""
+def clean_schema(schema: Any) -> Any:
+    """The schema without JSON Schema boilerplate (``$schema``, string ``title``) and with
+    pydantic's optional ``anyOf``/null wrapper collapsed to the underlying type."""
     if isinstance(schema, list):
-        return [_plain(item) for item in schema]
+        return [clean_schema(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
     out: dict[str, Any] = {}
     for key, value in schema.items():
-        if key == "title" and isinstance(value, str):
+        if key in ("title", "$schema") and isinstance(value, str):
             continue
         if key in ("properties", "$defs") and isinstance(value, dict):
-            out[key] = {name: _plain(sub) for name, sub in value.items()}
+            out[key] = {name: clean_schema(sub) for name, sub in value.items()}
         else:
-            out[key] = _plain(value)
+            out[key] = clean_schema(value)
     variants = out.get("anyOf")
     if isinstance(variants, list) and "default" in out and out["default"] is None:
         kept = [v for v in variants if not (isinstance(v, dict) and v.get("type") == "null")]
@@ -99,12 +101,33 @@ def _plain(schema: Any) -> Any:
     return out
 
 
+def _copy_json(value: Any) -> Any:
+    """Fast deep copy for JSON-shaped schema trees (dicts, lists, primitives)."""
+    if isinstance(value, dict):
+        return {k: _copy_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copy_json(item) for item in value]
+    return value
+
+
+def clone_declaration(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
+    """A caller-owned copy of a declaration, without ``copy.deepcopy`` on JSON schemas."""
+    if declaration.parameters is not None or declaration.response is not None:
+        return declaration.model_copy(deep=True)
+    update: dict[str, Any] = {}
+    if declaration.parameters_json_schema is not None:
+        update["parameters_json_schema"] = _copy_json(declaration.parameters_json_schema)
+    if declaration.response_json_schema is not None:
+        update["response_json_schema"] = _copy_json(declaration.response_json_schema)
+    return declaration.model_copy(update=update)
+
+
 def describe(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
     """The declaration with its ``Args:`` entries in its properties, in place."""
     description, entries = split_args(declaration.description or "")
     schema = declaration.parameters_json_schema
     if isinstance(schema, dict):
-        schema = _plain(copy.deepcopy(schema))
+        schema = clean_schema(schema)
         for name, prop in (schema.get("properties") or {}).items():
             if name in entries and isinstance(prop, dict) and not prop.get("description"):
                 prop["description"] = entries[name]
@@ -117,17 +140,41 @@ def describe(declaration: types.FunctionDeclaration) -> types.FunctionDeclaratio
     return declaration
 
 
-# ADK's declaration of a tool, and that declaration described.
-_Kept = tuple[types.FunctionDeclaration, types.FunctionDeclaration]
+# (cache key, ADK's declaration, described declaration).
+_Kept = tuple[tuple[Any, ...], types.FunctionDeclaration, types.FunctionDeclaration]
 
 
-def _described(kept: Optional[_Kept], declaration: types.FunctionDeclaration) -> _Kept:
-    """What to keep for a tool ADK has just declared: what was kept, when ADK's
-    declaration is the one it was described from; else this one and its description."""
-    if kept is not None and kept[0] == declaration:
-        return kept
+def _declaration_key(tool: FunctionTool) -> tuple[Any, ...]:
+    return (
+        FunctionTool._get_declaration,
+        LongRunningFunctionTool._get_declaration,
+        id(tool.func),
+        getattr(tool.func, "__doc__", None),
+        tuple(tool._ignore_params),
+        tool._api_variant,
+        is_feature_enabled(FeatureName.JSON_SCHEMA_FOR_FUNC_DECL),
+    )
+
+
+def _cached_declaration(
+    tool: FunctionTool,
+    kept: Optional[_Kept],
+    super_get: Callable[[], Optional[types.FunctionDeclaration]],
+) -> tuple[Optional[_Kept], Optional[types.FunctionDeclaration]]:
+    if tool.func is None:
+        return None, super_get()
+    key = _declaration_key(tool)
+    if kept is not None and kept[0] == key:
+        return kept, clone_declaration(kept[2])
+    declaration = super_get()
+    if declaration is None:
+        return None, None
+    if kept is not None and kept[1] == declaration:
+        updated = (key, kept[1], kept[2])
+        return updated, clone_declaration(kept[2])
     # ``describe`` writes into what it is given: the copy, so ADK's stays to compare with.
-    return declaration, describe(declaration.model_copy(deep=True))
+    updated = (key, declaration, describe(clone_declaration(declaration)))
+    return updated, clone_declaration(updated[2])
 
 
 class DescribedTool(FunctionTool):
@@ -136,11 +183,10 @@ class DescribedTool(FunctionTool):
     _kept_declaration: Optional[_Kept] = None
 
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
-        declaration = super()._get_declaration()
-        if declaration is None:
-            return None
-        self._kept_declaration = _described(self._kept_declaration, declaration)
-        return self._kept_declaration[1].model_copy(deep=True)
+        self._kept_declaration, declaration = _cached_declaration(
+            self, self._kept_declaration, super()._get_declaration
+        )
+        return declaration
 
 
 class DescribedLongRunningTool(LongRunningFunctionTool):
@@ -149,8 +195,7 @@ class DescribedLongRunningTool(LongRunningFunctionTool):
     _kept_declaration: Optional[_Kept] = None
 
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
-        declaration = super()._get_declaration()
-        if declaration is None:
-            return None
-        self._kept_declaration = _described(self._kept_declaration, declaration)
-        return self._kept_declaration[1].model_copy(deep=True)
+        self._kept_declaration, declaration = _cached_declaration(
+            self, self._kept_declaration, super()._get_declaration
+        )
+        return declaration
