@@ -16,6 +16,10 @@ A note is a call of the agent's own that this plugin answers, so the loop goes o
 each model call the request is rewritten so the provider sees the note as user text and
 never that call (``replies/agent_note.py``).
 
+What the reply's callback needs of the request (its tools, and whether the stream has
+written a call) is kept in memory, never in session state (``call_memory.py``): state
+written before a model call is sent again with every chunk of its reply.
+
 Right after ``PlanFieldPlugin``: its before-model callback adds the plan field to the
 declarations whose schemas this one keeps, and its after-model callback lifts the field
 into todo_list calls, which a cut reply's refusal then covers too. Before the approval
@@ -25,22 +29,48 @@ plugin, the first other before-tool callback that returns a value.
 from __future__ import annotations
 
 import logging
+import weakref
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from google.adk.agents.callback_context import CallbackContext
+from google.adk.agents.invocation_context import InvocationContext
 from google.adk.models import LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
+from google.genai import types
 
 from .. import run_state
+from ..call_memory import CallMemory
 from ..replies import agent_note, cut_reply, empty_reply
-from ..replies.argument_repair import declared_schemas, repair_arguments
+from ..replies.argument_repair import declared_schema, repair_arguments
 
 logger = logging.getLogger(__name__)
 
 _NOTES = {empty_reply.KIND: empty_reply.NOTE, cut_reply.DROPPED_KIND: cut_reply.DROPPED_NOTE}
+
+
+@dataclass
+class _Call:
+    """The model call going on: its request, for the tools it declared (a schema is read
+    from them only for a call the reply makes), and whether its stream has written a
+    tool call, so one that ends cut at the output limit with no call in it is read as a
+    dropped call (``replies/cut_reply.py``).
+
+    The request is held weakly. ADK keeps it for as long as the call's replies are
+    coming, which is as long as it is read here; a call that never ends (a run that was
+    stopped) then leaves no request and none of its declarations behind in memory."""
+
+    request: weakref.ref[LlmRequest]
+    streamed_call: bool = False
+
+    @property
+    def tools(self) -> list[Any]:
+        request = self.request()
+        config = request.config if request is not None else None
+        return list(config.tools) if config is not None and config.tools else []
 
 
 class BadRepliesPlugin(BasePlugin):
@@ -50,14 +80,13 @@ class BadRepliesPlugin(BasePlugin):
     def __init__(self, notes: Optional[Mapping[str, str]] = None) -> None:
         super().__init__(name="bad_replies")
         self._notes = {**(notes or {}), **_NOTES}
+        self._calls: CallMemory[_Call] = CallMemory()
 
     async def before_model_callback(
         self, *, callback_context: CallbackContext, llm_request: LlmRequest
     ) -> Optional[LlmResponse]:
         llm_request.contents = agent_note.as_sent(llm_request.contents)
-        tools = llm_request.config.tools if llm_request.config and llm_request.config.tools else []
-        callback_context.state[run_state.TOOL_SCHEMAS] = declared_schemas(tools)
-        callback_context.state[run_state.CALL_STREAMED] = False
+        self._calls.keep(callback_context, _Call(weakref.ref(llm_request)))
         return None
 
     async def after_model_callback(
@@ -65,12 +94,13 @@ class BadRepliesPlugin(BasePlugin):
     ) -> Optional[LlmResponse]:
         # A partial response's calls never run; the final one carries them all. One that
         # writes a call is remembered: a stream that drops it ends with no call in it.
+        going = self._calls.of(callback_context)
         if llm_response.partial:
-            if cut_reply.writes_call(llm_response):
-                callback_context.state[run_state.CALL_STREAMED] = True
+            if going is not None and cut_reply.writes_call(llm_response):
+                going.streamed_call = True
             return None
-        call_streamed = bool(callback_context.state.get(run_state.CALL_STREAMED))
-        self._repair(callback_context, llm_response)
+        call_streamed = going is not None and going.streamed_call
+        self._repair(going.tools if going is not None else [], llm_response)
         calls = cut_reply.cut_calls(llm_response)
         if calls:
             held = cut_reply.held_ids(calls)
@@ -118,13 +148,18 @@ class BadRepliesPlugin(BasePlugin):
             return cut_reply.refusal(tool.name)
         return None
 
+    async def after_run_callback(self, *, invocation_context: InvocationContext) -> None:
+        self._calls.forget(invocation_context.invocation_id)
+
     @staticmethod
-    def _repair(callback_context: CallbackContext, llm_response: LlmResponse) -> None:
-        schemas = callback_context.state.get(run_state.TOOL_SCHEMAS) or {}
+    def _repair(tools: list[Any], llm_response: LlmResponse) -> None:
+        declared = [tool for tool in tools if isinstance(tool, types.Tool)]
         for part in (llm_response.content.parts if llm_response.content else None) or []:
             call = part.function_call
-            schema = schemas.get(call.name) if call else None
-            if not call or not isinstance(schema, dict) or not isinstance(call.args, dict):
+            if not call or not call.name or not isinstance(call.args, dict):
+                continue
+            schema = declared_schema(declared, call.name)
+            if schema is None:
                 continue
             repaired, repairs = repair_arguments(call.args, schema)
             if repairs:

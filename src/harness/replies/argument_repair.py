@@ -41,20 +41,37 @@ class Repair:
         return f"{self.path or '(arguments)'}: {self.change}"
 
 
+def _parameters(declaration: types.FunctionDeclaration) -> Optional[dict[str, Any]]:
+    if isinstance(declaration.parameters_json_schema, dict):
+        return declaration.parameters_json_schema
+    if declaration.parameters is not None:
+        return declaration.parameters.json_schema.model_dump(mode="json", exclude_none=True, by_alias=True)
+    return None
+
+
 def declared_schemas(tools: Iterable[types.Tool]) -> dict[str, dict[str, Any]]:
     """Each function declaration's parameters as JSON Schema, by tool name."""
     schemas: dict[str, dict[str, Any]] = {}
     for tool in tools:
         for declaration in tool.function_declarations or []:
-            if not declaration.name:
-                continue
-            if isinstance(declaration.parameters_json_schema, dict):
-                schemas[declaration.name] = declaration.parameters_json_schema
-            elif declaration.parameters is not None:
-                schemas[declaration.name] = declaration.parameters.json_schema.model_dump(
-                    mode="json", exclude_none=True, by_alias=True
-                )
+            parameters = _parameters(declaration) if declaration.name else None
+            if declaration.name and parameters is not None:
+                schemas[declaration.name] = parameters
     return schemas
+
+
+def declared_schema(tools: Iterable[types.Tool], name: str) -> Optional[dict[str, Any]]:
+    """One tool's parameters as JSON Schema, the last declared by that name as
+    ``declared_schemas`` has it; None when none is. For a reply's few calls, without
+    turning every declaration of the request into a schema."""
+    found: Optional[types.FunctionDeclaration] = None
+    for tool in tools:
+        for declaration in tool.function_declarations or []:
+            if declaration.name == name and (
+                isinstance(declaration.parameters_json_schema, dict) or declaration.parameters is not None
+            ):
+                found = declaration
+    return _parameters(found) if found is not None else None
 
 
 def repair_arguments(args: dict[str, Any], schema: dict[str, Any]) -> tuple[dict[str, Any], list[Repair]]:

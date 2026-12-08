@@ -10,16 +10,20 @@ from __future__ import annotations
 from typing import Optional
 
 from google.adk.agents.callback_context import CallbackContext
+from google.adk.agents.invocation_context import InvocationContext
 from google.adk.models import LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 
-from .. import run_state
+from ..call_memory import CallMemory
 from ..tools.plan_field import add_field, carriers, hide_plan_tool, lift, plan_tool_hidden
 
 
 class PlanFieldPlugin(BasePlugin):
     def __init__(self) -> None:
         super().__init__(name="plan_field")
+        # Which tools of the model call going on took the field. In memory, not in session
+        # state, which is sent again with every chunk of the reply (call_memory.py).
+        self._took: CallMemory[set[str]] = CallMemory()
 
     async def before_model_callback(
         self, *, callback_context: CallbackContext, llm_request: LlmRequest
@@ -30,7 +34,7 @@ class PlanFieldPlugin(BasePlugin):
         if plan_tool_hidden(llm_request.tools_dict, names):
             hide_plan_tool(tools)
         # The response callback has no request: it reads which tools took the field here.
-        callback_context.state[run_state.PLAN_FIELD_TOOLS] = sorted(names)
+        self._took.keep(callback_context, set(names))
         return None
 
     async def after_model_callback(
@@ -39,8 +43,11 @@ class PlanFieldPlugin(BasePlugin):
         # A partial response's calls never run; the final one carries them all.
         if llm_response.partial:
             return None
-        names = set(callback_context.state.get(run_state.PLAN_FIELD_TOOLS) or [])
+        names = self._took.of(callback_context) or set()
         # In place, returning nothing: a returned response would end the chain, and the
         # ledger, the cache count and the logs after this one must still see the call.
         lift(llm_response.content, names)
         return None
+
+    async def after_run_callback(self, *, invocation_context: InvocationContext) -> None:
+        self._took.forget(invocation_context.invocation_id)
