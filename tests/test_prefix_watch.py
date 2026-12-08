@@ -65,6 +65,37 @@ def test_a_changed_instruction_or_tool_list_breaks_everything():
     assert (tools.change, tools.kept, tools.broken) == (TOOLS, 0, True)
 
 
+def test_part_changes_in_calls_thoughts_and_multipart_messages_are_detected():
+    call_a = types.Content(
+        role="model",
+        parts=[
+            types.Part(text="thinking", thought=True),
+            types.Part(function_call=types.FunctionCall(id="c1", name="search", args={"q": "a"})),
+        ],
+    )
+    call_b = types.Content(
+        role="model",
+        parts=[
+            types.Part(text="thinking", thought=True),
+            types.Part(function_call=types.FunctionCall(id="c1", name="search", args={"q": "b"})),
+        ],
+    )
+    spoken = types.Content(
+        role="model",
+        parts=[
+            types.Part(text="thinking", thought=False),
+            types.Part(function_call=types.FunctionCall(id="c1", name="search", args={"q": "a"})),
+        ],
+    )
+    req_a = LlmRequest(contents=[call_a])
+    req_b = LlmRequest(contents=[call_b])
+    req_spoken = LlmRequest(contents=[spoken])
+    fp_a = fingerprint(req_a)
+    assert compare(fp_a, fingerprint(req_a)).change == SAME
+    assert compare(fp_a, fingerprint(req_b)).change == HISTORY
+    assert compare(fp_a, fingerprint(req_spoken)).change == HISTORY
+
+
 # Through ADK
 
 READS: list[int] = []

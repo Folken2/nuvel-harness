@@ -39,12 +39,19 @@ def note_result(note: str) -> dict[str, Any]:
 def as_sent(contents: list[types.Content]) -> list[types.Content]:
     """The request's history as the provider gets it: no note calls, and each note's
     answer as user text. Contents without a note are the same objects."""
-    sent: list[types.Content] = []
-    for content in contents:
-        parts = content.parts or []
-        if not any(_is_note(part) for part in parts):
-            sent.append(content)
+    sent: list[types.Content] | None = None
+    for index, content in enumerate(contents):
+        parts = content.parts
+        if not parts or not any(
+            (part.function_call is not None and part.function_call.name == NOTE_CALL)
+            or (part.function_response is not None and part.function_response.name == NOTE_CALL)
+            for part in parts
+        ):
+            if sent is not None:
+                sent.append(content)
             continue
+        if sent is None:
+            sent = list(contents[:index])
         answers_note = any(
             part.function_response is not None and part.function_response.name == NOTE_CALL for part in parts
         )
@@ -64,10 +71,4 @@ def as_sent(contents: list[types.Content]) -> list[types.Content]:
         if kept and not all(part.thought for part in kept):
             # A note's answer comes from the agent, so it goes as the user's turn.
             sent.append(types.Content(role="user" if answers_note else content.role, parts=kept))
-    return sent
-
-
-def _is_note(part: types.Part) -> bool:
-    return (part.function_call is not None and part.function_call.name == NOTE_CALL) or (
-        part.function_response is not None and part.function_response.name == NOTE_CALL
-    )
+    return contents if sent is None else sent

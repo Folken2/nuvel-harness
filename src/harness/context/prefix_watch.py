@@ -20,13 +20,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import OrderedDict
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Optional
 
 from google.adk.models import LlmRequest
 from google.genai import types
 
 from .. import result_text
+from ..once_per_object import OncePerObject, shallow
 
 # Where the prefix first differs from the previous call's.
 SAME = "none"  # everything sent before is sent again unchanged; only new messages follow
@@ -83,43 +86,163 @@ def _json_digest(*values: Any) -> str:
     return digest.hexdigest()[:12]
 
 
-# The fields a message, a part and a result have set when they are nothing but results.
+# Fields present on the common message/part/tool shapes handled without pydantic dumps.
 _MESSAGE_FIELDS = frozenset({"role", "parts"})
-_PART_FIELDS = frozenset({"function_response"})
+_PART_RESULT_FIELDS = frozenset({"function_response"})
+_PART_CALL_FIELDS = frozenset({"function_call"})
+_PART_TEXT_FIELDS = frozenset({"text", "thought"})
 _RESULT_FIELDS = frozenset({"id", "name", "response"})
+_CALL_FIELDS = frozenset({"id", "name", "args"})
+_TOOL_FIELDS = frozenset({"function_declarations"})
+_DECL_FIELDS = frozenset({"name", "description", "parameters_json_schema"})
 
 
 def _only(model: Any, fields: frozenset[str]) -> bool:
     """Whether nothing but ``fields`` says anything: any other field set is set to nothing."""
-    extra = model.model_fields_set - fields
-    return not extra or all(getattr(model, name, None) in (None, [], ()) for name in extra)
+    fields_set = model.model_fields_set
+    if fields_set <= fields:
+        return True
+    return all(getattr(model, name, None) in (None, [], ()) for name in fields_set - fields)
 
 
-def _results_digest(content: types.Content) -> Optional[str]:
-    """The digest of a message that is only tool results, each with nothing but its call's
-    id, its tool's name and what came back; None for any other message, which is read whole."""
+def _call_shape(call: types.FunctionCall) -> tuple[Any, ...]:
+    args = call.args
+    if isinstance(args, dict):
+        return (call.id, call.name, id(args), *map(id, args.values()))
+    return (call.id, call.name, id(args))
+
+
+_call_digest: OncePerObject[types.FunctionCall, str] = OncePerObject(
+    lambda call: _digest([call.id or "", call.name or "", call.args or {}]),
+    _call_shape,
+)
+
+
+@lru_cache(maxsize=512)
+def _str_digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+# Cached schema JSON digests by dict identity + shallow shape, so shared immutable tool
+# schemas (e.g. MCP tools across every step of a run) aren't serialized at every call.
+_SCHEMA_CACHE_MAX = 256
+_schema_digests: OrderedDict[int, tuple[dict[str, Any], tuple[int, ...], bytes]] = OrderedDict()
+
+
+def _schema_digest(schema: Any) -> bytes:
+    if isinstance(schema, dict):
+        key = id(schema)
+        shape = shallow(schema)
+        cached = _schema_digests.get(key)
+        if cached is not None and cached[0] is schema and cached[1] == shape:
+            _schema_digests.move_to_end(key)
+            return cached[2]
+        encoded = hashlib.sha256(
+            json.dumps(schema, default=str, ensure_ascii=False).encode()
+        ).digest()
+        _schema_digests[key] = (schema, shape, encoded)
+        _schema_digests.move_to_end(key)
+        while len(_schema_digests) > _SCHEMA_CACHE_MAX:
+            _schema_digests.popitem(last=False)
+        return encoded
+    return json.dumps(schema, default=str, ensure_ascii=False).encode()
+
+
+def _fast_message_digest(content: types.Content) -> Optional[str]:
+    """Digests messages made of text, thoughts, function calls and function responses
+    directly without pydantic JSON serialization; None falls back to ``_json_digest``."""
     parts = content.parts
-    if not parts or not _only(content, _MESSAGE_FIELDS):
+    if not parts or not (content.model_fields_set <= _MESSAGE_FIELDS or _only(content, _MESSAGE_FIELDS)):
         return None
-    digest = hashlib.sha256(f"results\x00{content.role or ''}".encode())
+    role = content.role or ""
+    if len(parts) == 1:
+        part = parts[0]
+        response = part.function_response
+        if response is not None:
+            if (part.model_fields_set <= _PART_RESULT_FIELDS or _only(part, _PART_RESULT_FIELDS)) and (
+                response.model_fields_set <= _RESULT_FIELDS or _only(response, _RESULT_FIELDS)
+            ):
+                return f"R:{role}:{result_text.read(response).call_digest[:12]}"
+            return None
+        call = part.function_call
+        if call is not None:
+            if (part.model_fields_set <= _PART_CALL_FIELDS or _only(part, _PART_CALL_FIELDS)) and (
+                call.model_fields_set <= _CALL_FIELDS or _only(call, _CALL_FIELDS)
+            ):
+                return f"C:{role}:{_call_digest(call)}"
+            return None
+        text = part.text
+        if text is not None and (part.model_fields_set <= _PART_TEXT_FIELDS or _only(part, _PART_TEXT_FIELDS)):
+            tag = "T" if part.thought else "P"
+            return f"{tag}:{role}:{text if len(text) <= 64 else _str_digest(text)}"
+        return None
+    tokens: list[str] = [role]
     for part in parts:
         response = part.function_response
-        if response is None or not _only(part, _PART_FIELDS) or not _only(response, _RESULT_FIELDS):
-            return None
-        digest.update(b"\x00" + result_text.read(response).call_digest.encode())
-    return digest.hexdigest()[:12]
+        if response is not None:
+            if not (part.model_fields_set <= _PART_RESULT_FIELDS or _only(part, _PART_RESULT_FIELDS)) or not (
+                response.model_fields_set <= _RESULT_FIELDS or _only(response, _RESULT_FIELDS)
+            ):
+                return None
+            tokens.append("R:" + result_text.read(response).call_digest[:12])
+            continue
+        call = part.function_call
+        if call is not None:
+            if not (part.model_fields_set <= _PART_CALL_FIELDS or _only(part, _PART_CALL_FIELDS)) or not (
+                call.model_fields_set <= _CALL_FIELDS or _only(call, _CALL_FIELDS)
+            ):
+                return None
+            tokens.append("C:" + _call_digest(call))
+            continue
+        text = part.text
+        if text is not None:
+            if not (part.model_fields_set <= _PART_TEXT_FIELDS or _only(part, _PART_TEXT_FIELDS)):
+                return None
+            tag = "T:" if part.thought else "P:"
+            tokens.append(f"{tag}{len(text)}:{text if len(text) <= 64 else _str_digest(text)}")
+            continue
+        return None
+    return "\x00".join(tokens)
 
 
 def _message_digest(content: types.Content) -> str:
-    return _results_digest(content) or _json_digest(content)
+    return _fast_message_digest(content) or _json_digest(content)
+
+
+def _instruction_digest(instruction: Any) -> str:
+    if not instruction:
+        return "empty"
+    if isinstance(instruction, str):
+        return _str_digest(instruction)
+    return _digest(_dumped(instruction))
+
+
+def _tools_digest(tools: Any) -> str:
+    if not tools:
+        return "empty"
+    digest = hashlib.sha256()
+    for tool in tools:
+        if isinstance(tool, types.Tool) and (tool.model_fields_set <= _TOOL_FIELDS or _only(tool, _TOOL_FIELDS)):
+            decls = tool.function_declarations or ()
+            fast = True
+            chunk = hashlib.sha256(b"decls")
+            for decl in decls:
+                if not (decl.model_fields_set <= _DECL_FIELDS or _only(decl, _DECL_FIELDS)):
+                    fast = False
+                    break
+                chunk.update(b"\x00" + (decl.name or "").encode() + b"\x01" + (decl.description or "").encode() + b"\x02")
+                chunk.update(_schema_digest(decl.parameters_json_schema))
+            if fast:
+                digest.update(chunk.digest() + b"\x00")
+                continue
+        digest.update(_json(tool).encode() + b"\x00")
+    return digest.hexdigest()[:12]
 
 
 def fingerprint(request: LlmRequest) -> Fingerprint:
     config = request.config
-    instruction = _dumped(config.system_instruction) if config and config.system_instruction else ""
     return Fingerprint(
-        instruction=_digest(instruction),
-        tools=_json_digest(*(config.tools if config and config.tools else [])),
+        instruction=_instruction_digest(config.system_instruction if config else None),
+        tools=_tools_digest(config.tools if config else None),
         messages=tuple(_message_digest(content) for content in request.contents),
     )
 

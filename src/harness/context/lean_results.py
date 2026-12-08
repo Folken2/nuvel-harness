@@ -58,11 +58,23 @@ def _tight(value: Any) -> str:
 
 def _same(one: Any, other: Any) -> bool:
     """Whether two JSON values are the same data: a number is never taken for a truth
-    value or the other way round, as Python's own comparison would."""
+    value or another numeric kind, as Python's own comparison would."""
     try:
-        return one == other and json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
-    except (TypeError, ValueError, RecursionError):
+        return _same_exact(one, other)
+    except RecursionError:
         return False
+
+
+def _same_exact(one: Any, other: Any) -> bool:
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, dict):
+        if len(one) != len(other):
+            return False
+        return all(key in other and _same_exact(value, other[key]) for key, value in one.items())
+    if isinstance(one, list):
+        return len(one) == len(other) and all(_same_exact(a, b) for a, b in zip(one, other))
+    return bool(one == other)
 
 
 def _is(text: str, value: Any) -> bool:

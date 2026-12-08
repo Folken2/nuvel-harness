@@ -61,7 +61,8 @@ class TurnTimingPlugin(BasePlugin):
         turn["model_calls"] += 1
         if "first_request" not in turn:
             turn["first_request"] = self._clock()
-            turn["tools"] = _tool_sizes(llm_request)
+            if logger.isEnabledFor(logging.INFO):
+                turn["tools"] = _tool_sizes(llm_request)
         return None
 
     async def on_event_callback(

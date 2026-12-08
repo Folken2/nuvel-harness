@@ -94,11 +94,13 @@ class BadRepliesPlugin(BasePlugin):
     ) -> Optional[LlmResponse]:
         # A partial response's calls never run; the final one carries them all. One that
         # writes a call is remembered: a stream that drops it ends with no call in it.
-        going = self._calls.of(callback_context)
         if llm_response.partial:
-            if going is not None and cut_reply.writes_call(llm_response):
-                going.streamed_call = True
+            if cut_reply.writes_call(llm_response):
+                going = self._calls.of(callback_context)
+                if going is not None:
+                    going.streamed_call = True
             return None
+        going = self._calls.of(callback_context)
         call_streamed = going is not None and going.streamed_call
         self._repair(going.tools if going is not None else [], llm_response)
         calls = cut_reply.cut_calls(llm_response)

@@ -61,12 +61,29 @@ def masked_copy_name(tool_name: str, key: str) -> str:
 
 
 async def keep_masked(context: CallbackContext, tool_name: str, key: str, text: str) -> Optional[str]:
-    """Saves ``text`` under the masked result's name; the name, or None when it isn't kept."""
+    """Saves ``text`` under the masked result's name; the name, or None when it isn't kept.
+
+    Writes directly to the invocation's artifact service rather than ``context.save_artifact``
+    so a before-model save doesn't attach ``artifact_delta`` to every streamed chunk of the
+    model's reply."""
     if not keeps_files(context.state):
         return None
     name = masked_copy_name(tool_name, key)
+    filename = layout().reading_of(name)
+    artifact = types.Part(text=text)
     try:
-        await context.save_artifact(layout().reading_of(name), types.Part(text=text))
+        invocation = context.get_invocation_context()
+        service = invocation.artifact_service
+        if service is not None:
+            await service.save_artifact(
+                app_name=invocation.app_name,
+                user_id=invocation.user_id,
+                session_id=invocation.session.id,
+                filename=filename,
+                artifact=artifact,
+            )
+        else:
+            await context.save_artifact(filename, artifact)
     except Exception as error:  # noqa: BLE001 - the result then stays whole in the request
         logger.warning("couldn't keep the masked %s result: %s", tool_name, type(error).__name__)
         return None

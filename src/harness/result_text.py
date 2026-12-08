@@ -26,7 +26,7 @@ from typing import Any
 
 from google.genai import types
 
-from .once_per_object import OncePerObject, shallow
+from .once_per_object import OncePerObject
 
 # How much of a result's start is kept, for whoever shows it shortened.
 START_CHARS = 200
@@ -65,7 +65,10 @@ def _read(result: types.FunctionResponse) -> ResultText:
 def shape(result: types.FunctionResponse) -> tuple[Any, ...]:
     """What a reading of a result is checked against at every look
     (``once_per_object.py``): its call, its tool and what came back."""
-    return (result.id, result.name, *shallow(result.response))
+    response = result.response
+    if isinstance(response, dict):
+        return (result.id, result.name, id(response), *map(id, response.values()))
+    return (result.id, result.name, id(response))
 
 
 # What a tool result reads as; worked out the first time that result is seen.

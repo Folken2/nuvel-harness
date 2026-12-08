@@ -110,31 +110,48 @@ def step_for(call: types.FunctionCall) -> Step:
 
 def _persons_answer(event: Event) -> bool:
     """The person answering a question or an approval: their word on how to go on."""
-    return event.author == "user" and bool(event.get_function_responses())
+    if event.author != "user" or not event.content or not event.content.parts:
+        return False
+    return any(part.function_response is not None for part in event.content.parts)
 
 
-def steps_of(events: Sequence[Event], invocation_id: str, exempt: Collection[str] = ()) -> list[Step]:
-    """The run's tool calls since the person last answered it, in the order the model made
-    them, each with its result once it is back. ``exempt`` names tools that are left out:
-    waiting on something is their job, and the same answer twice is no loop."""
-    steps: list[Step] = []
-    by_id: dict[str, int] = {}
-    for event in events:
+def scan_steps(
+    events: Sequence[Event],
+    invocation_id: str,
+    exempt: Collection[str],
+    steps: list[Step],
+    by_id: dict[str, int],
+    start: int = 0,
+) -> tuple[list[Step], dict[str, int]]:
+    """Advances ``(steps, by_id)`` over ``events[start:]`` for ``invocation_id``."""
+    for index in range(start, len(events)):
+        event = events[index]
         if event.invocation_id != invocation_id or event.partial:
             continue
         if _persons_answer(event):
             # They have just said how to go on: what came before is no longer counted.
             steps, by_id = [], {}
             continue
-        for part in (event.content.parts if event.content else None) or []:
+        parts = event.content.parts if event.content else None
+        if not parts:
+            continue
+        for part in parts:
             call, response = part.function_call, part.function_response
             if call is not None and (call.name or "") not in exempt:
                 if call.id:
                     by_id[call.id] = len(steps)
                 steps.append(step_for(call))
             elif response is not None and response.id in by_id:
-                index = by_id[response.id]
-                steps[index] = Step(response.id, steps[index].call, _result_digest(response))
+                pos = by_id[response.id]
+                steps[pos] = Step(response.id, steps[pos].call, _result_digest(response))
+    return steps, by_id
+
+
+def steps_of(events: Sequence[Event], invocation_id: str, exempt: Collection[str] = ()) -> list[Step]:
+    """The run's tool calls since the person last answered it, in the order the model made
+    them, each with its result once it is back. ``exempt`` names tools that are left out:
+    waiting on something is their job, and the same answer twice is no loop."""
+    steps, _ = scan_steps(events, invocation_id, exempt, [], {})
     return steps
 
 

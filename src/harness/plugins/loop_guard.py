@@ -24,10 +24,13 @@ be asked, the run ends paused, with the reason ``loop``, as a run at its ceiling
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections import OrderedDict
+from collections.abc import Collection, Sequence
 from typing import Any, Optional
 
 from google.adk.agents.callback_context import CallbackContext
+from google.adk.agents.invocation_context import InvocationContext
+from google.adk.events import Event
 from google.adk.models import LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
@@ -39,12 +42,13 @@ from ..runs.ceiling import Pause, paused_response
 from ..runs.loop_guard import (
     KIND,
     LoopSettings,
+    Step,
     held_for_the_person,
     refusal,
     repeats,
     repeats_of_call,
+    scan_steps,
     step_for,
-    steps_of,
     stopped_at,
 )
 
@@ -52,6 +56,7 @@ logger = logging.getLogger(__name__)
 
 # What a pause for repeated calls says in its metadata, beside the ceiling's reasons.
 REASON = "loop"
+_RUNS_KEPT = 64
 
 
 class LoopPausePlugin(BasePlugin):
@@ -86,20 +91,45 @@ class LoopGuardPlugin(BasePlugin):
         self._ask_tool = ask_tool
         # Asking is never a loop: it is how one is ended.
         self._exempt = frozenset({agent_note.NOTE_CALL, *exempt, *([ask_tool] if ask_tool else [])})
+        # Incremental scan cache per invocation; validated against event count & tail identity.
+        self._scans: OrderedDict[str, tuple[int, Optional[Event], list[Step], dict[str, int]]] = OrderedDict()
+
+    def _steps(self, events: Sequence[Event], invocation_id: str) -> list[Step]:
+        total = len(events)
+        cached = self._scans.get(invocation_id)
+        if cached is not None:
+            seen, last_event, steps, by_id = cached
+            if seen <= total and (seen == 0 or events[seen - 1] is last_event):
+                if seen < total:
+                    steps, by_id = scan_steps(events, invocation_id, self._exempt, steps, by_id, seen)
+                    self._scans[invocation_id] = (total, events[-1], steps, by_id)
+                self._scans.move_to_end(invocation_id)
+                return steps
+        steps, by_id = scan_steps(events, invocation_id, self._exempt, [], {}, 0)
+        self._scans[invocation_id] = (total, events[-1] if total else None, steps, by_id)
+        self._scans.move_to_end(invocation_id)
+        while len(self._scans) > _RUNS_KEPT:
+            self._scans.popitem(last=False)
+        return steps
+
+    async def after_run_callback(self, *, invocation_context: InvocationContext) -> None:
+        self._scans.pop(invocation_context.invocation_id, None)
+        return None
 
     async def after_model_callback(
         self, *, callback_context: CallbackContext, llm_response: LlmResponse
     ) -> Optional[LlmResponse]:
         if llm_response.partial:
             return None
-        parts = (llm_response.content.parts if llm_response.content else None) or []
+        parts = (llm_response.content.parts if llm_response.content else None) or ()
         calls = [part.function_call for part in parts if part.function_call is not None]
         if not calls:
             return None
-        steps = steps_of(callback_context.session.events, callback_context.invocation_id, self._exempt)
-        for call in calls:
-            if (call.name or "") in self._exempt:
-                continue
+        pending = [call for call in calls if (call.name or "") not in self._exempt]
+        if not pending:
+            return None
+        steps = list(self._steps(callback_context.session.events, callback_context.invocation_id))
+        for call in pending:
             steps.append(step_for(call))
             if repeats(steps, len(steps) - 1) == self._settings.note_at:
                 agent_note.add_note(llm_response, KIND)
@@ -117,7 +147,7 @@ class LoopGuardPlugin(BasePlugin):
     ) -> Optional[dict[str, Any]]:
         if tool.name in self._exempt:
             return None
-        steps = steps_of(tool_context.session.events, tool_context.invocation_id, self._exempt)
+        steps = self._steps(tool_context.session.events, tool_context.invocation_id)
         times = repeats_of_call(steps, tool_context.function_call_id)
         if times < self._settings.stop_at:
             return None
