@@ -92,9 +92,11 @@ maps further note kinds to their text, for a product plugin that adds its own no
 (`agent_note.add_note`). `LoopGuardPlugin` is one: pass
 `notes={loop_guard.KIND: loop_guard.NOTE}` with it, or its note call is answered with the
 empty-reply note. Callbacks: `before_model_callback` (rewrites the request so the
-provider never sees a note call), `after_model_callback` (in place), `before_tool_callback`.
-Returns a value: from `before_tool_callback` only, to answer a note call or refuse a held
-call. See [replies](replies.md).
+provider never sees a note call), `after_model_callback` (in place), `before_tool_callback`,
+`after_run_callback`. Returns a value: from `before_tool_callback` only, to answer a note
+call or refuse a held call. What it needs of a call's request when the reply comes (the
+tools the reply's calls are read against) it keeps in its own memory, not in session state,
+and a tool's schema is read only for a call the reply makes. See [replies](replies.md).
 
 ### `CacheUsagePlugin()`
 
@@ -154,18 +156,20 @@ as an ordinary tool call. Callbacks: `after_tool_callback`, `on_event_callback`,
 
 ### `OldResultsPlugin(settings, reader, fallback_threshold, never=())`
 
-Before each model call, once the prompt nears the compaction threshold, sends older tool
-results as a 200-character preview and a note, in batches, saving each whole as a
+Before each model call, once the request about to go nears the compaction threshold, sends
+older tool results as a 200-character preview and a note, in batches, saving each whole as a
 conversation file first. Only the request changes. `reader` is the tool that reads a saved
-copy; `never` names tools whose results always stay whole. Callback: `before_model_callback`.
-Returns nothing. See [context](context.md).
+copy; `never` names tools whose results always stay whole. Until the session has a mark and
+the request is under the trigger, it looks only at what came since the last call. Callback:
+`before_model_callback`. Returns nothing. See [context](context.md).
 
 ### `PlanFieldPlugin()`
 
 Lets the agent's own tool calls carry the plan: adds a plan field to their declarations,
 and lifts it into a `todo_list` call after the reply. Callbacks: `before_model_callback`,
-`after_model_callback` (in place). Returns nothing. Goes right before `BadRepliesPlugin`.
-See [tools](tools.md).
+`after_model_callback` (in place), `after_run_callback`. Returns nothing. Which tools took
+the field at a call is kept in its own memory, not in session state. Goes right before
+`BadRepliesPlugin`. See [tools](tools.md).
 
 ### `PrefixWatchPlugin()`
 
@@ -173,7 +177,9 @@ Logs, for each model call, where its prompt first differs from the previous call
 same session: `none`, `instruction`, `tools`, `history`, or `first`. Anything but `none` and
 `first` means the provider's cached prefix was lost from there on. It changes nothing.
 Remembers the last request's digests for 512 sessions (`REMEMBERED_SESSIONS`) in process
-memory; a restart logs `first` again. Callback: `before_model_callback`. Returns nothing.
+memory; a restart logs `first` again. A digest is only ever compared with one made earlier
+in the same process, and a tool result is digested once, not at every call it is still in
+the request for. Callback: `before_model_callback`. Returns nothing.
 See [context](context.md) and `tests/test_prefix_watch.py`.
 
 ### `ProgressReminderPlugin(settings=ReminderSettings())`
@@ -291,7 +297,12 @@ Most plugins add no model call, no network and no storage. The exceptions:
 - `SteeringPlugin`: one session event per message the person sent to the running turn.
 - In memory: `PrefixWatchPlugin` up to 512 sessions of digests, `TurnTimingPlugin` up to 256
   turns, `RunLimits`, `TurnLogPlugin` and `McpAppPagesPlugin` a small entry per open run or
-  call, dropped when it ends.
+  call, dropped when it ends. `BadRepliesPlugin` and `PlanFieldPlugin` keep one entry per
+  agent of an open run, the model call it has going on, dropped when the run ends.
+- On the wire: nothing. No plugin puts anything in session state before a model call, so a
+  streamed reply's chunks are the size of what the model said (`tests/test_call_memory.py`
+  compares them with plain ADK's). The one exception is the call at which `OldResultsPlugin`
+  masks a batch, whose chunks carry the new mark and the names of the files it saved.
 
 ## Configure it
 

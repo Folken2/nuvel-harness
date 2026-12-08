@@ -5,6 +5,79 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The public API is each package's
 `__all__`; a change that renames or removes one of those names is a breaking change.
 
+## [Unreleased]
+
+A long turn costs less: less of the event loop's time per model step, smaller streamed
+events, fewer model round trips before a tool on the list is called, and a smaller prompt.
+`benchmarks/long_turn.py` measures it on a scripted conversation of sixty model steps; the
+figures below are from it, before and after.
+
+### Added
+
+- `ClientSettings.lean_tool_results` (default `False`): each request's tool results go to
+  the model as the text their tools wrote, without the JSON envelope around it or a second
+  copy of the same data as `structuredContent`. Only the request changes, nothing a tool
+  said is dropped or reworded, and the same result goes out the same way at every call
+  ([docs/context.md](docs/context.md)). On the benchmark: 23% fewer prompt tokens and 25%
+  fewer billed input tokens than with it off. It changes what the model reads, so check
+  it with your own evals before turning it on.
+- `benchmarks/long_turn.py`: loop time, time inside the harness, streamed bytes, prompt
+  tokens, billed input tokens and cache breaks of one long conversation, for plain ADK,
+  for the harness, and for the harness with lean tool results.
+- Modules inside the package, none of them part of the public API: `call_memory` (what a
+  plugin keeps of a model call from its request to its reply), `once_per_object` and
+  `once_per_text` (a reading kept beside what it was read from), `result_text` (a tool
+  result as text, read once) and `context/lean_results`.
+
+### Changed
+
+- **Nothing is written to session state before a model call.** `PlanFieldPlugin` and
+  `BadRepliesPlugin` kept three `temp:` keys there, the declared tools' schemas among
+  them, and ADK copies such state onto every chunk of a streamed reply. They keep it in
+  memory now. A streamed chunk on the benchmark went from 14,881 bytes to 467 (plain
+  ADK's is 360). **`run_state.ALL` has four keys, not seven**:
+  `run_state.PLAN_FIELD_TOOLS`, `TOOL_SCHEMAS` and `CALL_STREAMED` are gone, and a product
+  that lists the harness's keys by name or by count changes with it.
+- **A tool result is read once.** Masking old results, the loop guard and the prefix watch
+  each wrote every result of the run out as text at every model call. What a result reads
+  as (its text's length, start and digest) is now worked out once and kept beside it. Keys
+  of masked results and the names of their saved copies are unchanged. `Result` (in
+  `context/old_results.py`) holds `chars` and `preview` and reads `text` on demand.
+- **Masking looks at the request about to go.** It used to start once the last call's
+  prompt had reached the trigger, so a step that brought back one very large result sent
+  it once with everything older still whole. A request that would pass the trigger is now
+  masked before it goes. Batches come one call sooner and can be smaller: a test that
+  counts them, or the cache breaks they cause, may count one more.
+- **The tool gateway's search loads fewer tools that don't answer it.** Names are read as
+  their words however a server wrote them, a word few tools have counts more than one most
+  have, filler words are left out, and only matches near the best are loaded. On the
+  labelled set in `tests/tool_search_cases.py` (134 tools, 50 searches): a fitting tool
+  loaded for 49 searches and 175 tools loaded in all, where counting words found 47 and
+  loaded 226.
+- **`find_tools` answers with each loaded tool's name and one-line description**, no
+  longer its parameters, which are declared from the next step on. Its docstring changed
+  with it, so a product's snapshot of the tools a model is declared changes.
+- **A call to a tool on the list that isn't loaded loads it.** It is answered
+  `not_loaded_yet` and the model's next step calls it with its parameters declared: one
+  model step where the old `not_loaded` answer, which sent the model to `find_tools`, took
+  two. The status `not_loaded` is no longer returned.
+- **The approval gate asks its two questions at once** where the second is asked whatever
+  the first answers (after outside content was read, for a call that gets a card when it
+  asks). The person waits for the slower of the two, not for both in a row. The same calls
+  are made.
+- `DescribedTool` and `DescribedLongRunningTool` rewrite a declaration once per tool, not
+  at every model call; the tool gateway works out which tools it holds back once per run;
+  an oversized result is measured once; the prefix watch digests a tool's declaration
+  without turning it into a dict first.
+- On the benchmark, on one machine: the event loop's time per model step went from 25.8 ms
+  to 11.2 ms (plain ADK's is 21.0 ms: it declares every tool at every call), and the part
+  of it inside the harness's own code from 21.0 ms to 3.2 ms. Prompt tokens went from
+  4.76 million to 4.51 million, billed input tokens from 1.44 million to 1.35 million and
+  the largest single prompt from 130,000 tokens to 115,000, with lean tool results off;
+  with them on, 3.45 million, 1.01 million and 86,000. Of that last bill, 40% is content
+  sent for the first time, 29% the cached start of each call, 21% content written again
+  after a tool was loaded and 10% after a batch of results was masked.
+
 ## [0.1.0] - 2026-12-03
 
 The first release: the production layer around an agent built on Google's Agent Development

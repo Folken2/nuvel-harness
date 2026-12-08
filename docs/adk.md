@@ -25,6 +25,36 @@ upgrade that moves either one fails the tests rather than a run.
   `f"{prefix}_{name}"`. The harness checks names by that same rule, so the check is on the name
   the model will see.
 
+## How ADK behaves that the harness is built around
+
+None of these is an override. The harness is smaller or faster because ADK works this way,
+and still right if it stops: each is checked through ADK itself, so an upgrade that changes
+one fails a test rather than slowing a run unseen.
+
+- **What a before-model callback writes to state is on every chunk of the reply.** ADK
+  builds each streamed event from the model call's one set of actions, so a state key or a
+  saved file recorded before the call is sent to the client again with every few words. The
+  harness's plugins keep what they need between a request and its reply in their own memory
+  instead (`call_memory.py`); `tests/test_call_memory.py` compares a streamed run's chunks
+  with plain ADK's. The one write left is the mark of a batch of masked results, at the
+  call that masks it.
+- **A request holds the session's own tool results.** ADK copies the messages and their
+  parts for each request, not what a tool returned: the result in the tenth request is the
+  object the first one held. So what the harness reads of a result (its text, its length,
+  its digest) is kept beside that object and read once, not at every call
+  (`result_text.py`, `once_per_object.py`), and no harness code changes a result in place:
+  a masked or cut result is a new object. A result that did change is read again. Where
+  ADK does copy a result for each request (a model that sends no call ids, so ADK makes
+  its own and strips them), it is read at each call, which costs time and changes nothing
+  (`tests/test_once_per_object.py`, `tests/test_old_results.py`).
+- **A tool is declared again at every model call.** `FunctionTool._get_declaration` hands
+  each call a copy of its own. `DescribedTool` rewrites that declaration once and keeps
+  its work for as long as ADK's answer stays the same (`tests/test_described_tools.py`).
+- **A tool result goes into the request as JSON.** ADK's LiteLLM adapter writes a text
+  result as it is and anything else with `json.dumps`. Lean tool results
+  ([context](context.md)) read exactly that writing and leave alone anything that isn't
+  it; `tests/test_lean_results.py` sends results through the adapter and reads them back.
+
 ## Retry and repair
 
 ADK: `ReflectAndRetryToolPlugin`, `ReflectAndRetryModelPlugin`.

@@ -3,8 +3,9 @@
 Every model call re-sends the whole history, so a long run gets slower and more expensive
 with each step, and in the end no longer fits the model's window. This package keeps the
 prompt small: it rolls old turns into summaries, sends old tool results as short previews,
-marks a stable prefix for the provider's prompt cache, and sets the point at which history is
-rolled up from the window of the model the run is on. A product imports
+marks a stable prefix for the provider's prompt cache, sets the point at which history is
+rolled up from the window of the model the run is on, and, where a product asks, sends each
+tool result as the text its tool wrote. A product imports
 `from harness.context import CompactionSettings, events_compaction, MaskSettings, prompt_cache, PromptCacheSettings, ProviderReport, ReminderSettings, window_of, WindowSettings, with_reminders`.
 
 The settings live here; the callbacks that apply them are plugins (`ContextBudgetPlugin`,
@@ -45,16 +46,24 @@ Applied by `OldResultsPlugin` before each model call.
 
 - **No turn is dropped.** Only tool results are shortened, only in the request. The session
   keeps every result whole.
-- **Nothing happens until the prompt is near the limit.** Masking starts once the last
-  model call's prompt (as the provider counted it) reaches `trigger` times the compaction
-  threshold. With no model call yet, nothing is masked.
+- **Nothing happens until the prompt is near the limit.** Masking starts once the request
+  about to go reaches `trigger` times the compaction threshold. Its size is what the last
+  model call was sent, as the provider counted it, plus what has come since: that call's
+  reply and the new results, at four characters a token. So a step that brings back one
+  very large result is masked around before that result is sent, not at the call after
+  it, which would be the largest call of the run. With no model call yet, nothing is
+  masked.
 - **The step the model is on is never masked.** Results after the last model message stay
   whole, then older ones while they fit within `protect` times the threshold.
 - **Masked in batches, from a saved mark.** A batch is masked only if it saves at least
   `min_saving` times the threshold. The key of the last masked result is kept in session
   state under `agent_masked_until`, and every later request masks up to it the same way, so
   the cached prefix breaks once per batch, not on every call
-  (`tests/test_prefix_watch.py`: ten results masked in three batches, three breaks).
+  (`tests/test_prefix_watch.py`: ten results masked in four batches, four breaks).
+- **A result is read once.** Its key, its length and its start are worked out the first
+  time it is seen and kept beside it, not at every call it is still in the request for.
+  Under the trigger, with no mark in the session, only what came since the last call is
+  looked at (`tests/test_old_results.py`).
 - **Short results stay.** A result under 1,000 characters is never masked. A masked one keeps
   its first 200 characters and a note.
 - **What the model can't read back isn't taken.** In a run that keeps conversation files
@@ -72,6 +81,40 @@ Applied by `OldResultsPlugin` before each model call.
   replaced by a mark such as `[image/png, about 12,345 bytes, not shown]`.
 - When the run keeps files, the whole text is saved and the note names the file and the
   reader tool to read the rest by `start` or `query`. When it can't be kept, the note says so.
+
+### Lean tool results (`lean_tool_results` in the model client's settings)
+
+Applied by the model client to each request ([routing](routing.md)), when a product turns
+it on. Off by default.
+
+ADK writes a tool's result into the request as JSON. A result that is one text, which is
+what most tools return, then goes inside a JSON string, with every newline and quote in it
+escaped, inside an envelope of keys; an MCP result that also carries the same data as
+`structuredContent` goes twice.
+
+- **The text a tool wrote is what the model reads.** A function's `{"result": "..."}` and
+  an MCP result whose content is text items go as that text, several items with a blank
+  line between them.
+- **Nothing a tool said is dropped or reworded.** A text is never reformatted or shortened,
+  even when it is itself JSON. `structuredContent` is left out only when a text item
+  already says the same data (compared as data, with a number, a boolean and a missing
+  value told apart); otherwise it follows the text under `structuredContent:`. A result
+  marked as an error, one with a picture, a link or a field this doesn't know, and any
+  other shape keep every key and go as compact JSON: the same data without the spaces
+  after `,` and `:`.
+- **Only the request changes.** The session, the ledger, the approval gate and every plugin
+  see each result as its tool returned it. Masking and cutting (above) work on those, and
+  what they leave is what goes out lean.
+- **The same result goes out the same way at every call.** The lean text depends on the
+  result alone, so the prefix a provider cached still matches at the next call. Each
+  result is worked out once per process and remembered.
+- **It reads ADK's own writing.** A tool message that isn't the JSON ADK writes (a tool's
+  plain text, something another layer put there) is left as it is
+  (`tests/test_lean_results.py` writes results through ADK's adapter and reads them back).
+
+Turning it on changes what the model reads for every tool result, so check it against your
+own evals first. On the day it is turned on, each conversation's cached prefix is lost
+once.
 
 ### Window budget (`WindowSettings`, `window_of`)
 
@@ -120,8 +163,12 @@ treated as overflow (`tests/test_overflow.py`). The retry that follows is in
   to five messages of up to 2,000 characters each, plus the plan, to every summary.
 - **Masking old results:** no model call. One conversation file saved per masked result in a
   run that keeps files (none for the reader tool's own results), and one session state key.
-  Each masked batch makes the next call miss the provider's cache from the first masked
-  result on.
+  The call a batch is masked at misses the provider's cache from the batch's first result
+  on. The mark and the names of the saved files are written at that call, so they are on
+  each chunk of its streamed reply; no other call carries anything.
+- **Lean tool results:** no model call, no storage. Each result is parsed once; its lean
+  text is remembered in the process, up to 8,000,000 characters of results in all, the
+  least recently sent dropped first.
 - **Cutting oversized results:** one conversation file saved per cut result when the run keeps
   files (none for the reader tool's own results).
 - **Window budget:** no model call, no storage; one log line per run.
@@ -190,7 +237,8 @@ app = App(
 
 `OldResultsPlugin` reads the run's threshold from the invocation's compaction config and
 uses `fallback_threshold` when compaction is off. Plugin order rules are in
-[plugins](plugins.md).
+[plugins](plugins.md). Lean tool results are a field of the model client's settings,
+`ClientSettings(lean_tool_results=True, ...)`, in [routing](routing.md).
 
 ## Test code that uses it
 
@@ -199,9 +247,13 @@ uses `fallback_threshold` when compaction is off. Plugin order rules are in
   subclass that reports a large `prompt_token_count` so compaction fires, and a second one
   as `summarizer_model` (the class itself is the builder). It then reads the summary text
   out of the requests the agent model was sent.
-- **Masking through ADK.** `tests/test_prefix_watch.py` runs `OldResultsPlugin` in an
-  `InMemoryRunner` with a scripted model whose `usage_metadata.prompt_token_count` grows
-  with the request, and a small `fallback_threshold`, so masking starts within a few calls.
+- **Masking through ADK.** `tests/test_prefix_watch.py` and `tests/test_old_results.py` run
+  `OldResultsPlugin` in an `InMemoryRunner` with a scripted model whose
+  `usage_metadata.prompt_token_count` grows with the request, and a small
+  `fallback_threshold`, so masking starts within a few calls.
+- **What a long turn costs, measured.** `benchmarks/long_turn.py` runs sixty model steps on
+  a scripted model with and without the harness and prints the prompt tokens sent, what a
+  provider would bill for them with its cache, and where the cached prefix broke.
 - **No file store needed.** With no files rule set (see [files](files.md)), no run keeps
   files: masking and cutting still happen, with a note that the rest wasn't kept, and no
   artifact service is touched.
