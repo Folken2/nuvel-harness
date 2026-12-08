@@ -9,6 +9,11 @@ full price for everything after the change, and nothing says so.
 This compares a request with the one before it in the same session and says where the
 first difference is. It measures; it changes nothing. Pure: the plugin
 (``plugins/prefix_watch.py``) remembers the last request of each session and logs.
+
+A message's digest is only ever compared with one this module made earlier in the same
+process. So a message that is nothing but tool results, which is most of a long prompt,
+is digested from what each result already reads as (``result_text.py``), and no result is
+read again at every call.
 """
 
 from __future__ import annotations
@@ -19,6 +24,9 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from google.adk.models import LlmRequest
+from google.genai import types
+
+from .. import result_text
 
 # Where the prefix first differs from the previous call's.
 SAME = "none"  # everything sent before is sent again unchanged; only new messages follow
@@ -60,14 +68,59 @@ def _dumped(value: Any) -> Any:
     return value.model_dump(mode="json", exclude_none=True) if hasattr(value, "model_dump") else value
 
 
+def _json(value: Any) -> str:
+    """A request's object as JSON, written by pydantic in one go; anything else as
+    ``json`` writes it."""
+    if hasattr(value, "model_dump_json"):
+        return str(value.model_dump_json(exclude_none=True))
+    return json.dumps(value, default=str, ensure_ascii=False, sort_keys=True)
+
+
+def _json_digest(*values: Any) -> str:
+    digest = hashlib.sha256()
+    for value in values:
+        digest.update(_json(value).encode() + b"\x00")
+    return digest.hexdigest()[:12]
+
+
+# The fields a message, a part and a result have set when they are nothing but results.
+_MESSAGE_FIELDS = frozenset({"role", "parts"})
+_PART_FIELDS = frozenset({"function_response"})
+_RESULT_FIELDS = frozenset({"id", "name", "response"})
+
+
+def _only(model: Any, fields: frozenset[str]) -> bool:
+    """Whether nothing but ``fields`` says anything: any other field set is set to nothing."""
+    extra = model.model_fields_set - fields
+    return not extra or all(getattr(model, name, None) in (None, [], ()) for name in extra)
+
+
+def _results_digest(content: types.Content) -> Optional[str]:
+    """The digest of a message that is only tool results, each with nothing but its call's
+    id, its tool's name and what came back; None for any other message, which is read whole."""
+    parts = content.parts
+    if not parts or not _only(content, _MESSAGE_FIELDS):
+        return None
+    digest = hashlib.sha256(f"results\x00{content.role or ''}".encode())
+    for part in parts:
+        response = part.function_response
+        if response is None or not _only(part, _PART_FIELDS) or not _only(response, _RESULT_FIELDS):
+            return None
+        digest.update(b"\x00" + result_text.read(response).call_digest.encode())
+    return digest.hexdigest()[:12]
+
+
+def _message_digest(content: types.Content) -> str:
+    return _results_digest(content) or _json_digest(content)
+
+
 def fingerprint(request: LlmRequest) -> Fingerprint:
     config = request.config
     instruction = _dumped(config.system_instruction) if config and config.system_instruction else ""
-    tools = [_dumped(tool) for tool in (config.tools if config and config.tools else [])]
     return Fingerprint(
         instruction=_digest(instruction),
-        tools=_digest(tools),
-        messages=tuple(_digest(_dumped(content)) for content in request.contents),
+        tools=_json_digest(*(config.tools if config and config.tools else [])),
+        messages=tuple(_message_digest(content) for content in request.contents),
     )
 
 

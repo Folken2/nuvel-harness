@@ -19,9 +19,11 @@ lets the same calls run on, and they are asked again only after as many more. Wh
 nobody can be asked (a background task) the held call ends the run paused instead, like
 a run at its ceiling.
 
-Pure, and nothing is remembered: what a run has done is read from its own events at
-each step, so a resume after a restart counts the same. The plugin
-(``plugins/loop_guard.py``) asks before each tool call and each model call.
+Pure, and nothing of a run is remembered: what it has done is read from its own events
+at each step, so a resume after a restart counts the same. Only what a result reads as is
+kept, beside the result (``result_text.py``), so a step doesn't read every earlier result
+again. The plugin (``plugins/loop_guard.py``) asks before each tool call and each model
+call.
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ from typing import Any, Optional
 
 from google.adk.events import Event
 from google.genai import types
+
+from .. import result_text
+from ..once_per_object import OncePerObject, shallow
 
 __all__ = ["KIND", "NOTE"]
 
@@ -86,9 +91,21 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:20]
 
 
+def _result_digest(response: types.FunctionResponse) -> str:
+    """``_digest`` of the result's content, read once per result."""
+    return result_text.read(response).digest[:20]
+
+
+# A call's digest, read once per call: every call of the run is looked at again at each step.
+_call_digest: OncePerObject[types.FunctionCall, str] = OncePerObject(
+    lambda call: _digest([call.name, call.args or {}]),
+    lambda call: (call.name, *shallow(call.args)),
+)
+
+
 def step_for(call: types.FunctionCall) -> Step:
     """A call the model has just made, before it runs."""
-    return Step(call.id, _digest([call.name, call.args or {}]), None)
+    return Step(call.id, _call_digest(call), None)
 
 
 def _persons_answer(event: Event) -> bool:
@@ -117,7 +134,7 @@ def steps_of(events: Sequence[Event], invocation_id: str, exempt: Collection[str
                 steps.append(step_for(call))
             elif response is not None and response.id in by_id:
                 index = by_id[response.id]
-                steps[index] = Step(response.id, steps[index].call, _digest(response.response))
+                steps[index] = Step(response.id, steps[index].call, _result_digest(response))
     return steps
 
 

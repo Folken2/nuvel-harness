@@ -94,14 +94,23 @@ def _note(size: int, head: int, tail_start: int, length: int, saved_as: Optional
 
 
 def trim_tool_result(
-    result: Any, max_chars: int, saved_as: Optional[str] = None, reader: str = "the file reader"
+    result: Any,
+    max_chars: int,
+    saved_as: Optional[str] = None,
+    reader: str = "the file reader",
+    size: Optional[int] = None,
 ) -> Optional[dict[str, Any]]:
     """The cut result, or None when it already fits. ``saved_as`` names the file that
     holds ``result_text(result)`` whole, and ``reader`` the tool that reads it a chunk
-    at a time (by name, start and query); None says it wasn't kept."""
-    if fits(result, max_chars):
+    at a time (by name, start and query); None says it wasn't kept. ``size`` is
+    ``result_size(result)`` when the caller has it: measuring a large result is the cost
+    here, so it is done once."""
+    if max_chars <= 0:
         return None
-    size = result_size(result)
+    if size is None:
+        size = result_size(result)
+    if size <= max_chars:
+        return None
     text = result_text(result)
     if not leaves_out(text, max_chars):
         # Over the limit only as JSON (escaping, a repeated structuredContent): the
