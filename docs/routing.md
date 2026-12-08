@@ -56,6 +56,11 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
   one step stay together. The note tells the model not to call the tool again for the rest. If
   nothing would get smaller, or the shrunk request is refused again, the call gives up. An
   overflow never falls back (`tests/test_overflow.py`).
+- **Tool results go out lean, where a product asks.** With `lean_tool_results` on, each
+  request's tool results are sent as the text their tools wrote, without the JSON envelope
+  ADK puts around it or a second copy of the same data. Only the request changes, on the
+  route and on the fallback alike, and before a too-long request is shrunk. What goes and
+  what stays is in [context](context.md).
 - **No hidden retries.** Each request is sent with `max_retries: 0`, so the SDK under LiteLLM
   doesn't retry on its own, and every request the client makes is one ledger attempt. A
   fallback is the same call's next attempt (see [ledger](ledger.md)).
@@ -77,7 +82,7 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 
 ## Configure it
 
-`ClientSettings` (only `request_timeout_seconds` has a default):
+`ClientSettings` (only `request_timeout_seconds` and `lean_tool_results` have defaults):
 
 | Field | Meaning |
 | --- | --- |
@@ -85,6 +90,7 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 | `retry_budget_seconds` | The most one call may spend waiting between its retries, across targets. |
 | `overflow_kept_steps` | How many newest steps keep their tool results whole when a too-long request is shrunk. |
 | `request_timeout_seconds` | How long a request may go without a byte from the API, before the answer starts and between a stream's chunks, before it fails as timed out. A stalled stream then ends the call instead of holding the run; a long answer that keeps streaming is never cut. A call that sets its own `timeout` keeps it. Default 0: none of ours, LiteLLM's applies. |
+| `lean_tool_results` | Whether each request's tool results are sent as the text their tools wrote ([context](context.md)). Default `False`: results go as ADK writes them. Turning it on changes what the model reads, though nothing of what a tool said, so check it with your own evals; the provider's cached prefix is lost once, on the first call after the change. |
 
 `TurnRoute(api_key, fallback_model=None, fallback_key=None)`.
 
