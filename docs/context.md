@@ -46,24 +46,27 @@ Applied by `OldResultsPlugin` before each model call.
 
 - **No turn is dropped.** Only tool results are shortened, only in the request. The session
   keeps every result whole.
-- **Nothing happens until the prompt is near the limit.** Masking starts once the request
-  about to go reaches `trigger` times the compaction threshold. Its size is what the last
-  model call was sent, as the provider counted it, plus what has come since: that call's
-  reply and the new results, at four characters a token. So a step that brings back one
-  very large result is masked around before that result is sent, not at the call after
-  it, which would be the largest call of the run. With no model call yet, nothing is
-  masked.
+- **Nothing happens until the prompt is near the limit.** Masking starts once the run's
+  last model call was sent `trigger` times the compaction threshold or more, as the
+  provider counted it. A step that brings back a very large result is therefore sent once
+  with everything older still whole, and masked at the call after it. With no model call
+  yet, nothing is masked.
+- **Why not mask before the request that passes the trigger.** That was tried: it made the
+  largest prompt of the scripted benchmark smaller. A real model, in a multi-message
+  conversation against servers that return large results, then read the saved copies back
+  or withdrew answers whose source it could no longer see, and the conversation cost about
+  twice as much. See issue #51.
 - **The step the model is on is never masked.** Results after the last model message stay
   whole, then older ones while they fit within `protect` times the threshold.
 - **Masked in batches, from a saved mark.** A batch is masked only if it saves at least
   `min_saving` times the threshold. The key of the last masked result is kept in session
   state under `agent_masked_until`, and every later request masks up to it the same way, so
   the cached prefix breaks once per batch, not on every call
-  (`tests/test_prefix_watch.py`: ten results masked in four batches, four breaks).
+  (`tests/test_prefix_watch.py`: ten results masked in three batches, three breaks).
 - **A result is read once.** Its key, its length and its start are worked out the first
   time it is seen and kept beside it, not at every call it is still in the request for.
-  Under the trigger, with no mark in the session, only what came since the last call is
-  looked at (`tests/test_old_results.py`).
+  Under the trigger, with no mark in the session, no result is read at all
+  (`tests/test_old_results.py`).
 - **Short results stay.** A result under 1,000 characters is never masked. A masked one keeps
   its first 200 characters and a note.
 - **What the model can't read back isn't taken.** In a run that keeps conversation files

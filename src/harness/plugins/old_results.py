@@ -1,6 +1,6 @@
 """Sends older tool results as previews once the prompt nears its limit (context/old_results.py).
 
-Before each model call: when the request about to go reaches the trigger and a batch of
+Before each model call: when the run's last prompt reached the trigger and a batch of
 older results is worth masking, the mark moves and each result of the batch is saved
 whole as a file of the conversation. Then every result up to the mark goes out as its
 preview and a note naming that file, at this call and at every later one. Only the
@@ -11,8 +11,7 @@ back is taken out of a conversation that keeps files. A run that keeps none (a
 background task) is masked with a note that says so.
 
 While the session has no mark and the prompt is under the trigger, nothing can be masked,
-and only the results new since the last call are looked at, for their length: most model
-calls of most runs.
+and no result is read: most model calls of most runs.
 
 The size history is rolled up at is the run's own (``plugins/context_budget.py``), read
 from the invocation; ``fallback_threshold`` stands in when compaction is off.
@@ -32,7 +31,6 @@ from ..context.old_results import (
     MARK_KEY,
     MaskSettings,
     Result,
-    coming_tokens,
     due,
     masked,
     next_mark,
@@ -75,9 +73,7 @@ class OldResultsPlugin(BasePlugin):
     ) -> Optional[LlmResponse]:
         state = callback_context.state
         mark = state.get(MARK_KEY)
-        # What this request will count, not what the last one did: a large result that
-        # has just come back is masked around before it is sent, not after.
-        prompt_tokens = coming_tokens(llm_request.contents, self._last_prompt_tokens(callback_context))
+        prompt_tokens = self._last_prompt_tokens(callback_context)
         threshold = self._threshold(callback_context)
         if mark is None and not due(prompt_tokens, threshold, self._settings):
             return None

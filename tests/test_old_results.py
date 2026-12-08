@@ -24,7 +24,6 @@ from harness.context.old_results import (
     MIN_MASKED_CHARS,
     PREVIEW_CHARS,
     MaskSettings,
-    coming_tokens,
     due,
     marked,
     masked,
@@ -85,22 +84,6 @@ def test_nothing_is_masked_until_the_prompt_reaches_the_trigger():
     results = results_of(_contents(6))
     assert next_mark(results, None, 5_999, THRESHOLD, SETTINGS) is None
     assert next_mark(results, None, None, THRESHOLD, SETTINGS) is None
-
-
-def test_a_requests_size_is_the_last_calls_count_and_what_has_come_since():
-    contents = _contents(3)
-    # No call yet: nothing is known, and nothing is read to guess it.
-    assert coming_tokens(contents, None) is None
-    # The last call was sent everything up to the third page's call. Since then the
-    # request has gained that call (the model's reply) and its result.
-    call = len("read_page") + len(json.dumps({"page": 2}))
-    page = len(json.dumps(_page(2), default=str, ensure_ascii=False, sort_keys=True))
-    assert coming_tokens(contents, 4_300) == 4_300 + (call + page) // 4
-    # Two results of one step both count, and so does a person's message after a reply.
-    both = [*contents, types.Content(role="user", parts=list(contents[-1].parts))]
-    assert coming_tokens(both, 4_300) == 4_300 + (call + 2 * page) // 4
-    said = [types.Content(role="model", parts=[types.Part(text="x" * 400)]), types.Content(role="user", parts=[types.Part(text="y" * 800)])]
-    assert coming_tokens(said, 1_000) == 1_300
 
 
 def test_a_batch_ends_before_the_protected_newest_results_and_a_mark_covers_up_to_itself():
@@ -227,21 +210,12 @@ def _is_preview(response: types.FunctionResponse) -> bool:
     return set(response.response or {}) == {"preview", "note"}
 
 
-def test_under_the_trigger_only_a_new_result_is_read_and_only_once(texts: list[Any]):
+def test_under_the_trigger_no_result_is_even_read(texts: list[Any]):
     _, session = _read(2)
     assert len(Reader.sent) == 3 and not any(_is_preview(r) for request in Reader.sent for r in request)
     assert MARK_KEY not in session.state
-    # Most model calls of most runs: the plugin read what had come since the last call, for
-    # its length. Two results in three calls, each read once and never again.
-    assert texts == [_page(0), _page(1)]
-
-
-def test_a_request_that_would_pass_the_trigger_is_masked_before_it_goes():
-    _read(3)
-    # Four model calls. The last request holds three pages, which is past the trigger; the
-    # one before it held two and was under. The two older pages go as previews in that last
-    # request already: it is never sent whole for the call after it to find too large.
-    assert [sum(_is_preview(r) for r in request) for request in Reader.sent] == [0, 0, 0, 2]
+    # Most model calls of most runs: the plugin looked at the prompt's size and nothing else.
+    assert texts == []
 
 
 def test_past_the_trigger_older_results_go_as_previews_and_each_result_is_read_once(texts: list[Any]):

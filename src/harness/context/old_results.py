@@ -5,12 +5,6 @@ once a prompt nears the size at which history would be rolled up, the older resu
 sent as a short preview with a note, with no model call. Often that is enough and no
 summary is written at all.
 
-Whether a prompt is near that size is asked of the request about to go, not of the last
-one sent: a step that brings back one very large result would otherwise send it once with
-everything older still whole, and that one call is the largest of the run. What the last
-call was sent is known from the provider's own count; what has been added since (the
-model's reply, the new results) is counted here, at four characters a token.
-
 Three rules keep it cheap and safe:
 
 - the newest results stay whole: every result of the step the model is on, then older
@@ -27,13 +21,11 @@ file the plugin saves (``plugins/old_results.py``), which the note names.
 A result is found by its key at every later call, so its text is read once per result and
 kept beside it (``result_text.py``), not once per call: a ``Result`` holds the text's
 length and start, and reads the whole again only when asked (to save it). Until the
-prompt nears the size, only the results new since the last call are looked at, for their
-length.
+prompt nears the size, no result is read at all.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -106,41 +98,10 @@ def tokens_of(chars: int) -> int:
 _KEY_CHARS = 24
 
 
-def _added_chars(content: types.Content) -> int:
-    """Roughly the characters one message adds to a prompt."""
-    chars = 0
-    for part in content.parts or []:
-        if part.text:
-            chars += len(part.text)
-        elif part.function_call is not None:
-            chars += len(part.function_call.name or "") + len(json.dumps(part.function_call.args or {}, default=str))
-        elif part.function_response is not None:
-            chars += result_text.read(part.function_response).chars
-    return chars
-
-
-def coming_tokens(contents: list[types.Content], last_prompt_tokens: Optional[int]) -> Optional[int]:
-    """Roughly what the request about to go counts: what the run's last model call was
-    sent, as the provider counted it, and what the request has gained since, which is that
-    call's reply and everything after it. None with no call yet: nothing is known then.
-
-    Only those last messages are read, each result of them once (``result_text.py``).
-    """
-    if last_prompt_tokens is None:
-        return None
-    added = 0
-    for content in reversed(contents):
-        added += _added_chars(content)
-        if content.role == "model":
-            break
-    return last_prompt_tokens + tokens_of(added)
-
-
-def due(prompt_tokens: Optional[int], threshold: int, settings: MaskSettings) -> bool:
-    """Whether a prompt of this size has reached the one at which older results are
-    masked. ``prompt_tokens`` is what the request about to go counts (``coming_tokens``);
-    with none known yet, it hasn't."""
-    return prompt_tokens is not None and prompt_tokens >= settings.trigger * threshold
+def due(last_prompt_tokens: Optional[int], threshold: int, settings: MaskSettings) -> bool:
+    """Whether the run's last prompt reached the size at which older results are masked.
+    With no model call yet, it hasn't."""
+    return last_prompt_tokens is not None and last_prompt_tokens >= settings.trigger * threshold
 
 
 def results_of(contents: list[types.Content], never: Collection[str] = ()) -> list[Result]:
@@ -185,16 +146,16 @@ def marked(results: list[Result], mark: Optional[str]) -> int:
 def next_mark(
     results: list[Result],
     mark: Optional[str],
-    prompt_tokens: Optional[int],
+    last_prompt_tokens: Optional[int],
     threshold: int,
     settings: MaskSettings,
 ) -> Optional[str]:
     """The new mark when a further batch should be masked now; None to leave it.
 
-    ``prompt_tokens`` is what the request about to go counts (``coming_tokens``); with
-    none known yet, nothing is masked.
+    ``last_prompt_tokens`` is what the run's last model call was sent, as the provider
+    counted it; with no call yet, nothing is masked.
     """
-    if not due(prompt_tokens, threshold, settings):
+    if not due(last_prompt_tokens, threshold, settings):
         return None
     start = marked(results, mark)
     # The newest results stay whole: the step the model is on, then what fits the share.

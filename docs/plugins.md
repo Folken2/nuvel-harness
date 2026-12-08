@@ -156,11 +156,11 @@ as an ordinary tool call. Callbacks: `after_tool_callback`, `on_event_callback`,
 
 ### `OldResultsPlugin(settings, reader, fallback_threshold, never=())`
 
-Before each model call, once the request about to go nears the compaction threshold, sends
+Before each model call, once the last call's prompt nears the compaction threshold, sends
 older tool results as a 200-character preview and a note, in batches, saving each whole as a
 conversation file first. Only the request changes. `reader` is the tool that reads a saved
 copy; `never` names tools whose results always stay whole. Until the session has a mark and
-the request is under the trigger, it looks only at what came since the last call. Callback:
+the last prompt is under the trigger, it reads no result. Callback:
 `before_model_callback`. Returns nothing. See [context](context.md).
 
 ### `PlanFieldPlugin()`
