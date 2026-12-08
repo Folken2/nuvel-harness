@@ -69,11 +69,11 @@ tools each, and measures it three ways:
 
 | Per conversation | Plain ADK | With the harness | Harness, lean tool results |
 | --- | ---: | ---: | ---: |
-| Prompt tokens sent | 40.4 million | 4.85 million | 3.70 million |
-| Input tokens billed, with a prompt cache | 5.51 million | 1.47 million | 1.10 million |
-| Largest single prompt | 1,284,000 | 139,000 | 105,000 |
+| Prompt tokens sent | 40.4 million | 4.93 million | 3.71 million |
+| Input tokens billed, with a prompt cache | 5.51 million | 1.51 million | 1.12 million |
+| Largest single prompt | 1,284,000 | 139,000 | 103,000 |
 | Event-loop time per model step | 21.0 ms | 11.2 ms | 11.5 ms |
-| Bytes per streamed chunk | 360 | 392 | 392 |
+| Bytes per streamed chunk | 360 | 361 | 361 |
 
 The model and the tools are scripted, so the times are the loop's own work (on one machine:
 compare the columns, not the milliseconds) and the tokens are what would be sent. Whether a
