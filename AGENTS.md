@@ -18,6 +18,9 @@ layout, which a real product sets at its own start.
 - Overrides of ADK's classes are checked with
   `.venv/bin/pip install -e '.[types]' && .venv/bin/pyright --pythonpath .venv/bin/python`
   (CI job "ADK overrides"). It fails if it can't import ADK, rather than checking nothing.
+- A change meant to make a run faster or its prompt smaller is measured before and after
+  with `.venv/bin/python benchmarks/long_turn.py` (a scripted conversation, no paid model),
+  and the figures go in the PR.
 
 ## Rules
 
