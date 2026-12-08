@@ -14,6 +14,12 @@ Also, on the way, two things pydantic writes that a model never needs:
 A ``description`` written in the signature (``Annotated[int, Field(description=...)]``)
 stands; the ``Args:`` entry for it is dropped. Limits and fixed sets go in the signature
 too (``Literal``, ``Field(ge=..., le=...)``), and pydantic puts them in the schema.
+
+A tool is declared at every model call, and its declaration comes out the same each time.
+So the described one is kept with the tool, beside the declaration of ADK's it was made
+from: ADK is still asked at each call, and the tool is described again only when what
+ADK answers has changed. Each call gets a copy, as ADK gives one: whoever asks may change
+what they get (a prefix on its name, a field added).
 """
 
 from __future__ import annotations
@@ -111,17 +117,40 @@ def describe(declaration: types.FunctionDeclaration) -> types.FunctionDeclaratio
     return declaration
 
 
+# ADK's declaration of a tool, and that declaration described.
+_Kept = tuple[types.FunctionDeclaration, types.FunctionDeclaration]
+
+
+def _described(kept: Optional[_Kept], declaration: types.FunctionDeclaration) -> _Kept:
+    """What to keep for a tool ADK has just declared: what was kept, when ADK's
+    declaration is the one it was described from; else this one and its description."""
+    if kept is not None and kept[0] == declaration:
+        return kept
+    # ``describe`` writes into what it is given: the copy, so ADK's stays to compare with.
+    return declaration, describe(declaration.model_copy(deep=True))
+
+
 class DescribedTool(FunctionTool):
     """A function tool with its parameters described in its schema."""
 
+    _kept_declaration: Optional[_Kept] = None
+
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
         declaration = super()._get_declaration()
-        return describe(declaration) if declaration is not None else None
+        if declaration is None:
+            return None
+        self._kept_declaration = _described(self._kept_declaration, declaration)
+        return self._kept_declaration[1].model_copy(deep=True)
 
 
 class DescribedLongRunningTool(LongRunningFunctionTool):
     """The same for a tool whose answer comes later, such as the person's."""
 
+    _kept_declaration: Optional[_Kept] = None
+
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
         declaration = super()._get_declaration()
-        return describe(declaration) if declaration is not None else None
+        if declaration is None:
+            return None
+        self._kept_declaration = _described(self._kept_declaration, declaration)
+        return self._kept_declaration[1].model_copy(deep=True)

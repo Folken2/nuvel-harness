@@ -15,14 +15,17 @@ ADK keeps a toolset's tools for the whole invocation, so a load would wait for t
 turn. Like ADK's own ``SkillToolset``, whose skills load mid-turn, this one asks to be
 asked at every step. It is meant to be the outermost wrapper of what it defers, since an
 outer toolset would be kept for the invocation again. What it wraps is still listed once
-per run, as before (an MCP server's tools are a network call): only what it returns from
-that list is chosen again at each step.
+per run, as before (an MCP server's tools are a network call), and which of those tools
+are held back is worked out once with the list: counting a server costs a declaration
+built per tool, which a step would otherwise pay for every tool at every model call. Only
+what is returned from that list, the tools loaded so far, is chosen again at each step.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Optional
 
 from google.adk.agents.readonly_context import ReadonlyContext
@@ -60,11 +63,31 @@ def deferred_names(
         servers[server_of(tool.name)].append(tool)
     held: set[str] = set()
     for group in servers.values():
-        if sum(tokens(tool) for tool in group) > threshold_tokens:
+        if _past(group, threshold_tokens, tokens):
             held.update(
                 tool.name for tool in group if tool.name not in pinned and server_of(tool.name) not in pinned
             )
     return held
+
+
+def _past(group: list[BaseTool], threshold_tokens: int, tokens: Callable[[BaseTool], int]) -> bool:
+    """Whether a server's tools cost more than the threshold. Counting stops once they do:
+    a count is a declaration built, and a large server is past the threshold after its
+    first few tools."""
+    total = 0
+    for tool in group:
+        total += tokens(tool)
+        if total > threshold_tokens:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class _Listing:
+    """What the wrapped toolset listed for a run, and which of it the run holds back."""
+
+    tools: list[BaseTool]
+    held: dict[str, BaseTool]
 
 
 class DeferringToolset(BaseToolset):
@@ -83,18 +106,20 @@ class DeferringToolset(BaseToolset):
         self._pinned = pinned
         # ADK's switch for keeping the tools per invocation (see SkillToolset): off.
         self._use_invocation_cache = False
-        self._listed: OrderedDict[str, list[BaseTool]] = OrderedDict()
+        self._listed: OrderedDict[str, _Listing] = OrderedDict()
 
-    async def _listing(self, readonly_context: ReadonlyContext) -> list[BaseTool]:
+    async def _listing(self, readonly_context: ReadonlyContext) -> _Listing:
         invocation_id = readonly_context.invocation_id
         if invocation_id in self._listed:
             self._listed.move_to_end(invocation_id)
             return self._listed[invocation_id]
         tools = await self._inner.get_tools(readonly_context)
-        self._listed[invocation_id] = tools
+        held = deferred_names(tools, threshold_tokens=self._threshold_tokens, pinned=self._pinned)
+        listing = _Listing(tools, {tool.name: tool for tool in tools if tool.name in held})
+        self._listed[invocation_id] = listing
         while len(self._listed) > _RUNS_KEPT:
             self._listed.popitem(last=False)
-        return tools
+        return listing
 
     def forget(self, invocation_id: str) -> None:
         """The run ended or paused: a run that goes on lists again."""
@@ -103,13 +128,10 @@ class DeferringToolset(BaseToolset):
     async def get_tools(self, readonly_context: Optional[ReadonlyContext] = None) -> list[BaseTool]:
         if readonly_context is None:
             return await self._inner.get_tools(readonly_context)
-        tools = await self._listing(readonly_context)
-        held = deferred_names(tools, threshold_tokens=self._threshold_tokens, pinned=self._pinned)
-        self._deferred.put(
-            readonly_context.invocation_id, id(self), {tool.name: tool for tool in tools if tool.name in held}
-        )
+        listing = await self._listing(readonly_context)
+        self._deferred.put(readonly_context.invocation_id, id(self), listing.held)
         loaded = set(loaded_names(readonly_context.state))
-        return [tool for tool in tools if tool.name not in held or tool.name in loaded]
+        return [tool for tool in listing.tools if tool.name not in listing.held or tool.name in loaded]
 
     async def process_llm_request(self, *, tool_context: ToolContext, llm_request: LlmRequest) -> None:
         # What the toolset adds besides its tools (a notice in the instruction) stays.

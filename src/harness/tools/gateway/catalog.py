@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from functools import lru_cache
 
 # A line past this is cut: the line only has to tell the model which tool to load.
 LINE_LIMIT = 160
@@ -35,6 +36,9 @@ INTRO = (
 _TAG_IN_TEXT = re.compile(rf"<\s*/?\s*{TAG}\s*>", re.IGNORECASE)
 
 
+# The catalog is written again at every model call of a turn that has one, from the same
+# few hundred descriptions: a line is worked out once per description.
+@lru_cache(maxsize=8192)
 def line_of(description: str) -> str:
     """The first sentence of a description, on one line, cut to the limit."""
     flat = " ".join(_TAG_IN_TEXT.sub(" ", description).split())
