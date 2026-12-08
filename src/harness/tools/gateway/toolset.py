@@ -22,8 +22,7 @@ from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 
 from ..described import DescribedTool
-from .catalog import catalog_text
-from .declarations import schema_of
+from .catalog import catalog_text, line_of
 from .deferred import DeferredTools, loaded_names, with_loaded
 from .search import is_select, rank, select
 
@@ -75,11 +74,11 @@ class ToolGatewayToolset(BaseToolset):
     async def find_tools(self, query: str, tool_context: ToolContext) -> dict[str, Any]:
         """Loads tools from the "Tools to load" list in your instruction, so you can call them.
 
-        Use it before the first call to any tool on that list: a call to one that isn't
-        loaded gets no result. A loaded tool can be called from your next step on and
-        stays loaded for the rest of the conversation. Returns each loaded tool's name,
-        description and parameters; names that match nothing are listed under not_found,
-        and a search that matches nothing says so.
+        Use it before the first call to any tool on that list. A loaded tool can be called
+        from your next step on, where your tools show its parameters, and stays loaded for
+        the rest of the conversation. Returns the name of each tool it loaded and what it
+        does; names that match nothing are listed under not_found, and a search that
+        matches nothing says so.
 
         Args:
             query: "select:" and exact names from the list, comma separated, such as "select:mcp_notes__add_page,mcp_notes__search". Or keywords to search the list by name and description, such as "create calendar event", with "+" before a word every match must have ("+calendar event").
@@ -93,7 +92,11 @@ class ToolGatewayToolset(BaseToolset):
             names, not_found = list(rank(query, catalog, MATCHES_LIMIT)), []
         if names:
             with_loaded(tool_context.state, names)
-        result: dict[str, Any] = {"loaded": [schema_of(deferred[name]) for name in names]}
+        # Names and a line each, not their parameters: those are declared from the next
+        # step on, and a copy here would be sent again with every later call.
+        result: dict[str, Any] = {
+            "loaded": [{"name": name, "description": line_of(catalog[name])} for name in names]
+        }
         if not_found:
             result["not_found"] = not_found
         if not names and not is_select(query):

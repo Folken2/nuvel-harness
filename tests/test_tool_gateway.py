@@ -149,7 +149,14 @@ def test_loading_is_mid_turn_lasts_the_conversation_and_moves_declarations_last(
         assert _declared(request) == ["mcp_small__note", "find_tools"]
 
         answer = await gateway.toolset.find_tools("select:mcp_big__search,mcp_big__create_event", context)
-        assert [tool["name"] for tool in answer["loaded"]] == ["mcp_big__search", "mcp_big__create_event"]
+        # A name and a line each: the parameters are declared from the next step on, and a
+        # copy of them here would be sent again with every later call.
+        assert answer == {
+            "loaded": [
+                {"name": "mcp_big__search", "description": "Searches the big server."},
+                {"name": "mcp_big__create_event", "description": "Creates a calendar event."},
+            ]
+        }
         assert state[LOADED] == ["mcp_big__search", "mcp_big__create_event"]
 
         # The next step of the same run: the loaded tools are listed, the server isn't asked again.
@@ -204,7 +211,7 @@ def test_a_step_with_nothing_held_back_adds_nothing():
     assert len(tools) == 4 and before == after
 
 
-def test_a_call_to_a_tool_not_loaded_is_answered_not_run():
+def test_a_call_to_a_tool_not_loaded_loads_it_and_is_answered_not_run():
     gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
     tools = _tools()
     deferring = gateway.defer(Listed(tools))
@@ -216,14 +223,54 @@ def test_a_call_to_a_tool_not_loaded_is_answered_not_run():
         # ADK finds no tool by that name and hands the callbacks a stand-in of its own.
         stand_in = Stub("mcp_big__search", "")
         before = await plugin.before_tool_callback(tool=stand_in, tool_args={}, tool_context=context)
-        await gateway.toolset.find_tools("select:mcp_big__search", context)
-        same_step = await plugin.before_tool_callback(tool=stand_in, tool_args={}, tool_context=context)
+        loaded = list(context.state.get(LOADED, []))
+        # The next step has the tool, so the call made again is the real one: one step
+        # lost, where a trip through find_tools would lose two.
+        next_step = _names(await deferring.get_tools(context))
         real = await plugin.before_tool_callback(tool=tools[2], tool_args={}, tool_context=context)
         other = await plugin.before_tool_callback(tool=tools[3], tool_args={}, tool_context=context)
-        return before, same_step, real, other
 
-    before, same_step, real, other = asyncio.run(scenario())
+        # Loaded by find_tools in the same step as the call: nothing more to load.
+        await gateway.toolset.find_tools("select:mcp_big__list_events", context)
+        same_step = await plugin.before_tool_callback(
+            tool=Stub("mcp_big__list_events", ""), tool_args={}, tool_context=context
+        )
+        return before, loaded, next_step, real, other, same_step, context.state[LOADED]
 
-    assert before["status"] == "not_loaded" and "select:mcp_big__search" in before["note"]
-    assert same_step["status"] == "not_loaded_yet"
+    before, loaded, next_step, real, other, same_step, at_the_end = asyncio.run(scenario())
+
+    assert before["status"] == "not_loaded_yet" and "didn't run" in before["note"]
+    assert loaded == ["mcp_big__search"]
+    assert set(next_step) == {"mcp_small__note", "mcp_big__search"}
     assert real is None and other is None
+    assert same_step == {"status": "not_loaded_yet", "note": "mcp_big__list_events is loaded now. Call it again."}
+    assert at_the_end == ["mcp_big__search", "mcp_big__list_events"]
+
+
+def test_the_held_back_tools_are_counted_once_per_run_not_at_every_step():
+    # Counting a server is a declaration built per tool: at every model call it was most
+    # of the time a step spent in the harness.
+    counted: list[str] = []
+
+    class Counted(Stub):
+        def _get_declaration(self) -> types.FunctionDeclaration:
+            counted.append(self.name)
+            return super()._get_declaration()
+
+    gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
+    deferring = gateway.defer(Listed([Counted(tool.name, tool.description) for tool in _tools()]))
+
+    async def scenario():
+        context = _context()
+        first = _names(await deferring.get_tools(context))
+        after_one_step = len(counted)
+        for _ in range(5):
+            assert _names(await deferring.get_tools(context)) == first
+        return first, after_one_step
+
+    first, after_one_step = asyncio.run(scenario())
+
+    assert first == ["mcp_small__note"]
+    assert 0 < after_one_step == len(counted)
+    # And a server is counted only until it is past the threshold: two of the big one's three.
+    assert counted == ["mcp_big__create_event", "mcp_big__list_events", "mcp_small__note"]
