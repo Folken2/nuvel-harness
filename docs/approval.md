@@ -41,7 +41,9 @@ The gate can ask two questions about a call, each answered by a classifier:
   agent wrote in its own words, such as a drafted reply, is hidden too, so after outside
   content the question leans towards no and the call asks.
   Tools named in `inside` are ones whose answers carry no third-party text, so reading them
-  doesn't count as outside. A task's report counts as outside when the task read any tool
+  doesn't count as outside. `inside_answer` vouches for a single answer of a tool that is
+  only sometimes so, judged from that answer (code that ran with no network and no files
+  given to it, say); only that answer is excused, never what the run read before it. A task's report counts as outside when the task read any tool
   not in `inside`, and it doesn't end the search: what the run read before the report still
   counts.
 - **A card says whether the person asked for it.** With `authorisation_threshold` set, every
@@ -248,6 +250,7 @@ would. `tests/test_approval_authorisation.py` does exactly this.
 | `person_messages`, `authorisation_state` | The person's own messages, and what the classifier rates for that question. |
 | `shown_arguments`, `NOT_THEIRS` | A call's arguments as that question sees them, and what it sees in place of a value the person didn't write. |
 | `read_outside_since_person` | Whether the run read outside content since the person last wrote. |
+| `InsideAnswer` | A product's rule that one tool answer carries no outside content, though its tool may. |
 | `CHANGES_REASON`, `REACHES_OUT_REASON`, `NOT_ASKED_FOR_REASON` | Reasons a card can give. |
 | `WRITES`, `words` | The verbs that read as writing, and how a tool name is split into words. |
 | `code_check` | Whether code the agent wrote only computes, read from its syntax tree. |

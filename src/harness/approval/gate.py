@@ -49,7 +49,7 @@ from .breaker import STOPPED_NOTE, denials_in_a_row, stopped
 from .layers import settle, too_long
 from .other_waits import not_decided
 from .policy import UNCHECKED_REASON, Policy, Verdict
-from .provenance import read_outside_since_person
+from .provenance import InsideAnswer, read_outside_since_person
 from .settings import ApprovalSettings
 
 logger = logging.getLogger(__name__)
@@ -178,6 +178,7 @@ class ApprovalGate:
         asks_also: Optional[AsksAlso] = None,
         authorisation_threshold: Optional[float] = None,
         inside: Iterable[str] = (),
+        inside_answer: Optional[InsideAnswer] = None,
         question_for: Optional[QuestionFor] = None,
         hand_back: bool = False,
     ) -> None:
@@ -188,7 +189,8 @@ class ApprovalGate:
 
         ``authorisation_threshold`` turns on the second question: at or above it the person
         asked for the call. None asks only the first. ``inside`` names the tools whose
-        answers carry nothing a third party wrote (provenance.py).
+        answers carry nothing a third party wrote, and ``inside_answer`` vouches for one
+        answer of a tool that isn't always so (provenance.py).
 
         ``question_for`` gives the effects question for a call whose tool needs its own,
         such as code that runs in a sandbox the product knows has no network: there,
@@ -206,6 +208,7 @@ class ApprovalGate:
         self.threshold = threshold
         self.authorisation_threshold = authorisation_threshold
         self._inside = frozenset(inside)
+        self._inside_answer = inside_answer
         # After this many refusals in a row no more calls are put to the person; 0: no limit.
         self.max_denials = max_denials
         self._reader = reader
@@ -309,7 +312,7 @@ class ApprovalGate:
         if verdict.kind == "classify":
             needed = self.authorisation_threshold
             outside = needed is not None and read_outside_since_person(
-                tool_context.session.events, self._inside
+                tool_context.session.events, self._inside, inside_answer=self._inside_answer
             )
             if outside and self._shows_a_card(actions, tool_context):
                 # The second question is asked whatever the first answers: a call rated
