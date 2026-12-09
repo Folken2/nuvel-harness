@@ -53,20 +53,15 @@ class ReminderSettings:
             raise ValueError("after_steps must be at least 1")
 
 
-def _parts(content: types.Content) -> list[types.Part]:
-    return list(content.parts or [])
-
-
 def _has_words(content: types.Content) -> bool:
-    return any(part.text and not part.thought for part in _parts(content))
-
-
-def _calls(content: types.Content) -> list[str]:
-    return [part.function_call.name or "" for part in _parts(content) if part.function_call is not None]
+    parts = content.parts
+    if not parts:
+        return False
+    return any(part.text and not part.thought for part in parts)
 
 
 def _only_results(content: types.Content) -> bool:
-    parts = _parts(content)
+    parts = content.parts
     return bool(parts) and all(part.function_response is not None for part in parts)
 
 
@@ -76,21 +71,34 @@ def _places(contents: Sequence[types.Content], settings: ReminderSettings) -> li
     places: list[int] = []
     silent = 0
     reminded = False
+    speaking_tools = settings.speaking_tools
+    after_steps = settings.after_steps
     index = 0
-    while index < len(contents):
+    total = len(contents)
+    while index < total:
         content = contents[index]
         if content.role == "model":
-            calls = _calls(content)
-            speaks = _has_words(content) or any(name in settings.speaking_tools for name in calls)
-            if speaks or not calls:
+            has_call = False
+            speaks = False
+            for part in content.parts or ():
+                if part.text and not part.thought:
+                    speaks = True
+                    break
+                call = part.function_call
+                if call is not None:
+                    has_call = True
+                    if (call.name or "") in speaking_tools:
+                        speaks = True
+                        break
+            if speaks or not has_call:
                 silent, reminded = 0, False
             else:
                 silent += 1
                 # The step's results: the user-role messages of results right after it.
                 end = index
-                while end + 1 < len(contents) and contents[end + 1].role == "user" and _only_results(contents[end + 1]):
+                while end + 1 < total and contents[end + 1].role == "user" and _only_results(contents[end + 1]):
                     end += 1
-                if silent >= settings.after_steps and not reminded and end > index:
+                if silent >= after_steps and not reminded and end > index:
                     places.append(end)
                     reminded = True
                 index = end
@@ -102,10 +110,14 @@ def _places(contents: Sequence[types.Content], settings: ReminderSettings) -> li
 
 def with_reminders(contents: Sequence[types.Content], settings: ReminderSettings) -> list[types.Content]:
     """The request's messages with each reminder in its place. ``contents`` is not changed."""
-    places = set(_places(contents, settings))
+    places = _places(contents, settings)
+    if not places:
+        return list(contents)
+    place_set = set(places)
+    reminder = types.Content(role="user", parts=[types.Part(text=settings.text)])
     out: list[types.Content] = []
     for index, content in enumerate(contents):
         out.append(content)
-        if index in places:
-            out.append(types.Content(role="user", parts=[types.Part(text=settings.text)]))
+        if index in place_set:
+            out.append(reminder)
     return out

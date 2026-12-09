@@ -19,6 +19,7 @@ from the invocation; ``fallback_threshold`` stands in when compaction is off.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Collection
 from typing import Optional
@@ -37,6 +38,7 @@ from ..context.old_results import (
     results_of,
     to_mask,
 )
+from ..context.tool_results import result_text as readable_result_text
 from ..files.conversation_files import keeps_files
 from ..files.tool_result_copy import keep_masked, masked_copy_name
 
@@ -44,10 +46,15 @@ logger = logging.getLogger(__name__)
 
 
 def _opening(result: Result) -> str:
-    return (
-        "[Earlier tool result shortened to keep the conversation within the model's "
-        f"context: it was {result.chars:,} characters, and its start is shown."
-    )
+    return f"[Earlier tool result shortened (it was {result.chars:,} characters); start shown."
+
+
+def _saved_text(result: Result) -> str:
+    """Readable text for MCP envelopes, canonical JSON for everything else."""
+    response = result.response
+    if isinstance(response, dict) and isinstance(response.get("content"), list):
+        return readable_result_text(response)
+    return result.text
 
 
 class OldResultsPlugin(BasePlugin):
@@ -75,13 +82,14 @@ class OldResultsPlugin(BasePlugin):
         mark = state.get(MARK_KEY)
         prompt_tokens = self._last_prompt_tokens(callback_context)
         threshold = self._threshold(callback_context)
-        if mark is None and not due(prompt_tokens, threshold, self._settings):
+        is_due = due(prompt_tokens, threshold, self._settings)
+        if mark is None and not is_due:
             return None
-        results = results_of(llm_request.contents, self._never)
+        results = results_of(llm_request.contents, self._never, stop_at=None if is_due else mark)
         if not results:
             return None
         keeps = keeps_files(state)
-        moved = next_mark(results, mark, prompt_tokens, threshold, self._settings)
+        moved = next_mark(results, mark, prompt_tokens, threshold, self._settings) if is_due else None
         if moved is not None:
             batch = to_mask(results, moved, after=mark)
             if not keeps or await self._all_saved(callback_context, batch):
@@ -100,26 +108,26 @@ class OldResultsPlugin(BasePlugin):
         return None
 
     async def _all_saved(self, context: CallbackContext, batch: list[Result]) -> bool:
-        for result in batch:
-            if result.name == self._reader:
-                continue
-            if await keep_masked(context, result.name, result.key, result.text) is None:
-                return False
-        return True
+        pending = [result for result in batch if result.name != self._reader]
+        if not pending:
+            return True
+        saved = await asyncio.gather(
+            *(keep_masked(context, result.name, result.key, _saved_text(result)) for result in pending)
+        )
+        return all(name is not None for name in saved)
 
     def _note(self, result: Result, keeps: bool) -> str:
         if result.name == self._reader:
-            return f"{_opening(result)} It was a read of a saved file: read it again with {self._reader} if you need it.]"
+            return f"{_opening(result)} Read the saved file again with {self._reader} if needed.]"
         if keeps:
             name = masked_copy_name(result.name, result.key)
             return (
-                f"{_opening(result)} The whole result is saved in this conversation as {name!r}. "
-                f"To read it, call {self._reader} with name {name!r}, with start=0 or with query to "
-                "search it. Read the saved copy rather than calling the tool again.]"
+                f"{_opening(result)} Full text saved as {name!r} — call {self._reader} "
+                "(start=0 or query) instead of re-running the tool.]"
             )
         return (
-            f"{_opening(result)} The rest wasn't kept. Work from what is shown; if you need what was "
-            "cut, call the tool again only when doing so changes nothing (a search, a read).]"
+            f"{_opening(result)} The rest wasn't kept. Work from the preview, or re-run only "
+            "if the tool is read-only.]"
         )
 
     def _note_of_saved(self, result: Result) -> str:

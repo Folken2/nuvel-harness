@@ -116,3 +116,58 @@ def test_a_tool_with_no_function_has_no_declaration():
     tool = DescribedTool(find_records)
     tool.func = None  # type: ignore[assignment]
     assert tool._get_declaration() is None
+
+
+def test_clean_schema_strips_json_schema_boilerplate_without_losing_constraints():
+    raw = {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "SearchParams",
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "query": {"title": "Query", "type": "string", "description": "Text to match."},
+            "status": {"title": "Status", "type": "string", "enum": ["open", "closed"]},
+            "limit": {"title": "Limit", "anyOf": [{"type": "integer", "maximum": 50}, {"type": "null"}], "default": None},
+        },
+        "required": ["query"],
+    }
+    cleaned = described.clean_schema(raw)
+    assert "$schema" not in cleaned and "title" not in cleaned
+    assert cleaned["additionalProperties"] is False and cleaned["required"] == ["query"]
+    assert cleaned["properties"]["query"] == {"type": "string", "description": "Text to match."}
+    assert cleaned["properties"]["status"] == {"type": "string", "enum": ["open", "closed"]}
+    assert cleaned["properties"]["limit"] == {"type": "integer", "maximum": 50}
+
+
+def test_timed_tool_cleans_and_caches_its_declaration_while_prefixing_stays_isolated():
+    from google.adk.tools.base_tool import BaseTool
+
+    from harness.tools.user_tools.timed_tool import TimedTool
+    from harness.tools.user_tools.unavailable import UnavailableTools
+
+    calls = 0
+
+    class FakeMcp(BaseTool):
+        def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
+            nonlocal calls
+            calls += 1
+            return types.FunctionDeclaration(
+                name=self.name,
+                description=self.description,
+                parameters_json_schema={
+                    "$schema": "http://json-schema.org/draft-07/schema#",
+                    "title": "Args",
+                    "type": "object",
+                    "properties": {"id": {"title": "Id", "type": "string", "description": "Record id."}},
+                },
+            )
+
+    timed = TimedTool(FakeMcp(name="get_item", description="Gets one item."), "crm", UnavailableTools(), call_timeout_seconds=5)
+    first = timed._get_declaration()
+    second = timed._get_declaration()
+    assert calls == 1 and first is not None and second is not None and first is not second
+    first.name = "mcp_crm__get_item"
+    assert second.name == "get_item"
+    assert isinstance(second.parameters_json_schema, dict)
+    assert "$schema" not in second.parameters_json_schema and "title" not in second.parameters_json_schema
+    assert second.parameters_json_schema["properties"]["id"] == {"type": "string", "description": "Record id."}

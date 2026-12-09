@@ -46,6 +46,8 @@ def test_what_the_schema_settles_is_repaired_and_each_change_is_named_never_its_
         "ids[0]: text to integer",
     ]
     assert all("5" not in r.change for r in repairs)
+    assert repair_arguments({"count": 1, "flag": "True"}, SCHEMA)[0] == {"count": 1, "flag": True}
+    assert repair_arguments({"count": 1, "flag": "False"}, SCHEMA)[0] == {"count": 1, "flag": False}
 
 
 def test_anything_in_doubt_is_left_for_the_tool():

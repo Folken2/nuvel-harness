@@ -274,3 +274,18 @@ def test_a_mark_from_an_earlier_turn_masks_the_same_results_from_the_first_call(
     # With a mark in the session the results are read even under the trigger: they have to
     # be found to go out the way they went out before.
     assert len(texts) == 4
+
+
+def test_mcp_result_preview_is_unwrapped_text_while_its_key_stays_canonical():
+    body = "Invoice #1042\nStatus: overdue\nAmount: $4,200.00\n" + ("line item detail\n" * 80)
+    envelope = {"content": [{"type": "text", "text": body}], "isError": False}
+    contents = [
+        types.Content(role="user", parts=[types.Part(text="check")]),
+        types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(id="m1", name="mcp_billing__get", args={}))]),
+        types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(id="m1", name="mcp_billing__get", response=envelope))]),
+    ]
+    (found,) = results_of(contents)
+    canonical = json.dumps(envelope, default=str, ensure_ascii=False, sort_keys=True)
+    assert found.key == hashlib.sha256(f"m1\x00mcp_billing__get\x00{canonical}".encode()).hexdigest()[:24]
+    assert found.preview == body[:PREVIEW_CHARS]
+    assert not found.preview.startswith('{"content"')

@@ -86,7 +86,7 @@ def _past(group: list[BaseTool], threshold_tokens: int, tokens: Callable[[BaseTo
 class _Listing:
     """What the wrapped toolset listed for a run, and which of it the run holds back."""
 
-    tools: list[BaseTool]
+    always: tuple[BaseTool, ...]
     held: dict[str, BaseTool]
 
 
@@ -114,8 +114,10 @@ class DeferringToolset(BaseToolset):
             self._listed.move_to_end(invocation_id)
             return self._listed[invocation_id]
         tools = await self._inner.get_tools(readonly_context)
-        held = deferred_names(tools, threshold_tokens=self._threshold_tokens, pinned=self._pinned)
-        listing = _Listing(tools, {tool.name: tool for tool in tools if tool.name in held})
+        held_names = deferred_names(tools, threshold_tokens=self._threshold_tokens, pinned=self._pinned)
+        always = tuple(tool for tool in tools if tool.name not in held_names)
+        held = {tool.name: tool for tool in tools if tool.name in held_names}
+        listing = _Listing(always, held)
         self._listed[invocation_id] = listing
         while len(self._listed) > _RUNS_KEPT:
             self._listed.popitem(last=False)
@@ -130,8 +132,10 @@ class DeferringToolset(BaseToolset):
             return await self._inner.get_tools(readonly_context)
         listing = await self._listing(readonly_context)
         self._deferred.put(readonly_context.invocation_id, id(self), listing.held)
-        loaded = set(loaded_names(readonly_context.state))
-        return [tool for tool in listing.tools if tool.name not in listing.held or tool.name in loaded]
+        loaded = loaded_names(readonly_context.state)
+        if not loaded or not listing.held:
+            return list(listing.always)
+        return [*listing.always, *(listing.held[name] for name in loaded if name in listing.held)]
 
     async def process_llm_request(self, *, tool_context: ToolContext, llm_request: LlmRequest) -> None:
         # What the toolset adds besides its tools (a notice in the instruction) stays.

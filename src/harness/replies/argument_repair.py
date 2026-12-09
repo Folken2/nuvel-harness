@@ -137,9 +137,9 @@ def _repair(
         repairs.append(Repair(path, f"text to {kind}"))
         return number
     if kind == "boolean":
-        if value in ("true", "false"):
+        if isinstance(value, str) and value.lower() in ("true", "false"):
             repairs.append(Repair(path, "text to boolean"))
-            return value == "true"
+            return value.lower() == "true"
         return value
     if kind == "object":
         return _repair_object(value, schema, root, path, depth, repairs)

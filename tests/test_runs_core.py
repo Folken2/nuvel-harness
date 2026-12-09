@@ -193,6 +193,20 @@ def test_a_refused_call_on_the_last_step_says_how_many_times():
     assert stopped_at(events, INV) is None
 
 
+def test_loop_guard_incremental_scan_handles_growth_and_replaced_history():
+    from harness.plugins.loop_guard import LoopGuardPlugin
+    from harness.runs.loop_guard import LoopSettings
+
+    plugin = LoopGuardPlugin(LoopSettings(note_at=3, stop_at=5))
+    events = _rounds([{"s": "busy"}] * 2)
+    assert len(plugin._steps(events, INV)) == 2
+    events.extend(_rounds([{"s": "busy"}]))
+    assert repeats(plugin._steps(events, INV), 2) == 3
+    # Replaced or compacted history invalidates the incremental cursor cleanly.
+    shorter = _rounds([{"s": "fresh"}])
+    assert repeats(plugin._steps(shorter, INV), 0) == 1
+
+
 # The voice tally.
 
 

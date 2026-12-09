@@ -24,7 +24,6 @@ Pure: no ADK callbacks here (plugins/plan_field.py calls this).
 
 from __future__ import annotations
 
-import copy
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -40,11 +39,11 @@ FIELD = "todos"
 
 # With the instruction, all the model is told: on most calls it isn't shown todo_list.
 # When to plan at all (three or more steps) is the instruction's, so it isn't repeated here.
-FIELD_DESCRIPTION = "Optional: your whole plan, when this call starts a step. Replaces the last."
-CONTENT_DESCRIPTION = "A few words, in the user's language."
-STATUS_DESCRIPTION = "One in_progress: this call's step."
+FIELD_DESCRIPTION = "Optional: full updated plan when starting a step (replaces previous)."
+CONTENT_DESCRIPTION = "Short step label, in the user's language."
+STATUS_DESCRIPTION = "Mark this call's step in_progress."
 
-_STATUSES = ["pending", "in_progress", "completed", "cancelled"]
+_STATUSES = ("pending", "in_progress", "completed", "cancelled")
 
 
 def field_json_schema() -> dict[str, Any]:
@@ -63,22 +62,22 @@ def field_json_schema() -> dict[str, Any]:
     }
 
 
-def _field_schema() -> types.Schema:
-    """The same field for a declaration written as a `types.Schema`."""
-    return types.Schema(
-        type=types.Type.ARRAY,
-        description=FIELD_DESCRIPTION,
-        items=types.Schema(
-            type=types.Type.OBJECT,
-            properties={
-                "content": types.Schema(type=types.Type.STRING, description=CONTENT_DESCRIPTION),
-                "status": types.Schema(
-                    type=types.Type.STRING, enum=list(_STATUSES), description=STATUS_DESCRIPTION
-                ),
-            },
-            required=["content", "status"],
-        ),
-    )
+_FIELD_JSON_SCHEMA = field_json_schema()
+
+_FIELD_SCHEMA = types.Schema(
+    type=types.Type.ARRAY,
+    description=FIELD_DESCRIPTION,
+    items=types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "content": types.Schema(type=types.Type.STRING, description=CONTENT_DESCRIPTION),
+            "status": types.Schema(
+                type=types.Type.STRING, enum=list(_STATUSES), description=STATUS_DESCRIPTION
+            ),
+        },
+        required=["content", "status"],
+    ),
+)
 
 
 def carriers(tools: Mapping[str, BaseTool]) -> set[str]:
@@ -100,22 +99,25 @@ def with_field(declaration: types.FunctionDeclaration) -> types.FunctionDeclarat
     """A copy of the declaration that takes the field, or None when it has one of its own."""
     json_schema = declaration.parameters_json_schema
     if isinstance(json_schema, dict):
-        if FIELD in (json_schema.get("properties") or {}):
+        properties = json_schema.get("properties") or {}
+        if FIELD in properties:
             return None
-        schema = copy.deepcopy(json_schema)
-        schema.setdefault("type", "object")
-        schema["properties"] = {**(schema.get("properties") or {}), FIELD: field_json_schema()}
+        schema = {
+            **json_schema,
+            "type": json_schema.get("type", "object"),
+            "properties": {**properties, FIELD: _FIELD_JSON_SCHEMA},
+        }
         return declaration.model_copy(update={"parameters_json_schema": schema})
     if declaration.parameters is not None:
         if FIELD in (declaration.parameters.properties or {}):
             return None
         parameters = declaration.parameters.model_copy(
-            update={"properties": {**(declaration.parameters.properties or {}), FIELD: _field_schema()}}
+            update={"properties": {**(declaration.parameters.properties or {}), FIELD: _FIELD_SCHEMA}}
         )
         return declaration.model_copy(update={"parameters": parameters})
     # A tool with no arguments.
     return declaration.model_copy(
-        update={"parameters_json_schema": {"type": "object", "properties": {FIELD: field_json_schema()}}}
+        update={"parameters_json_schema": {"type": "object", "properties": {FIELD: _FIELD_JSON_SCHEMA}}}
     )
 
 

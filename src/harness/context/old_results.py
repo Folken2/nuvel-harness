@@ -65,12 +65,18 @@ class Result:
     name: str
     # Of its text: how long it is, and its first ``PREVIEW_CHARS`` characters.
     chars: int
-    preview: str
+    _start: str = field(repr=False)
     # In the step the model is on: never masked.
     newest_step: bool
     maskable: bool
-    # What the tool returned, which ``text`` is read from.
+    # What the tool returned, which ``text`` and readable ``preview`` are read from.
     response: Any = field(repr=False, compare=False)
+
+    @property
+    def preview(self) -> str:
+        """Readable start of the result, computed only when a preview is actually built."""
+        unwrapped = _mcp_preview(self.response)
+        return unwrapped if unwrapped is not None else self._start[:PREVIEW_CHARS]
 
     @property
     def text(self) -> str:
@@ -104,29 +110,84 @@ def due(last_prompt_tokens: Optional[int], threshold: int, settings: MaskSetting
     return last_prompt_tokens is not None and last_prompt_tokens >= settings.trigger * threshold
 
 
-def results_of(contents: list[types.Content], never: Collection[str] = ()) -> list[Result]:
+def _mcp_preview(response: Any) -> Optional[str]:
+    """Readable start of an MCP envelope's text items, or None for non-MCP results."""
+    if not isinstance(response, dict):
+        return None
+    items = response.get("content")
+    if not isinstance(items, list):
+        return None
+    chunks: list[str] = []
+    remaining = PREVIEW_CHARS
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("text"), str):
+            text = item["text"]
+            if text:
+                chunks.append(text[:remaining])
+                remaining -= len(text) + 2
+                if remaining <= 0:
+                    break
+    if not chunks:
+        return None
+    return "\n\n".join(chunks)[:PREVIEW_CHARS]
+
+
+def results_of(
+    contents: list[types.Content],
+    never: Collection[str] = (),
+    *,
+    stop_at: Optional[str] = None,
+) -> list[Result]:
     """Every tool result of a request, oldest first. ``never`` names tools whose results
-    always stay whole (instructions the model works from, say)."""
+    always stay whole (instructions the model works from, say). When ``stop_at`` is given,
+    scanning stops once that key is found."""
+    if stop_at is not None:
+        results: list[Result] = []
+        for index, content in enumerate(contents):
+            for position, part in enumerate(content.parts or ()):
+                response = part.function_response
+                if response is None:
+                    continue
+                name = response.name or ""
+                read = result_text.read(response)
+                key = read.call_digest[:_KEY_CHARS]
+                results.append(
+                    Result(
+                        content=index,
+                        part=position,
+                        key=key,
+                        name=name,
+                        chars=read.chars,
+                        _start=read.start,
+                        newest_step=False,
+                        maskable=name not in never and read.chars >= MIN_MASKED_CHARS,
+                        response=response.response,
+                    )
+                )
+                if key == stop_at:
+                    return results
+        return results
     found: list[tuple[int, int, types.FunctionResponse]] = []
     last_model = -1
     for index, content in enumerate(contents):
         if content.role == "model":
             last_model = index
-        for position, part in enumerate(content.parts or []):
+        for position, part in enumerate(content.parts or ()):
             if part.function_response is not None:
                 found.append((index, position, part.function_response))
     results = []
     for index, position, response in found:
         name = response.name or ""
         read = result_text.read(response)
+        key = read.call_digest[:_KEY_CHARS]
         results.append(
             Result(
                 content=index,
                 part=position,
-                key=read.call_digest[:_KEY_CHARS],
+                key=key,
                 name=name,
                 chars=read.chars,
-                preview=read.start[:PREVIEW_CHARS],
+                _start=read.start,
                 newest_step=index > last_model,
                 maskable=name not in never and read.chars >= MIN_MASKED_CHARS,
                 response=response.response,
@@ -180,28 +241,48 @@ def to_mask(results: list[Result], mark: Optional[str], after: Optional[str] = N
 
 
 # The preview each masked result goes out as, made once per result: every later call then
-# sends the same object, so what reads the request after this (a digest, a size) reads a
-# preview once too, and its note is written once. Kept under the ``note`` it was made
-# with, one at a time: the same callable (a method, not a new lambda at each call) gets
-# the kept preview back.
-_previews: OncePerObject[types.FunctionResponse, dict[Any, types.FunctionResponse]] = OncePerObject(
+# sends the same objects (response, part and single-part content), so what reads the
+# request after this (a digest, a size) reads a preview once too, and its note is written once.
+_previews: OncePerObject[types.FunctionResponse, dict[Any, tuple[types.FunctionResponse, types.Part, Optional[types.Content]]]] = OncePerObject(
     lambda response: {}, result_text.shape
 )
 
 
-def _preview(
-    response: types.FunctionResponse, result: Result, note: Callable[[Result], str]
-) -> types.FunctionResponse:
+def _preview_objects(
+    content: types.Content,
+    part: types.Part,
+    response: types.FunctionResponse,
+    result: Result,
+    note: Callable[[Result], str],
+    *,
+    single_part: bool,
+) -> tuple[types.Part, Optional[types.Content]]:
     made = _previews(response)
     try:
-        preview = made.get(note)
+        cached = made.get(note)
     except TypeError:  # a note that can't be a key: nothing is kept for it
-        made, preview = {}, None
-    if preview is None:
-        preview = response.model_copy(update={"response": {"preview": result.preview, "note": note(result)}})
-        made.clear()
-        made[note] = preview
-    return preview
+        made, cached = {}, None
+    if cached is not None:
+        preview_response, preview_part, preview_content = cached
+        if single_part and preview_content is not None and preview_content.role == content.role:
+            return preview_part, preview_content
+        if single_part:
+            preview_content = content.model_copy(update={"parts": [preview_part]})
+            if made is not None:
+                made[note] = (preview_response, preview_part, preview_content)
+            return preview_part, preview_content
+        return preview_part, None
+    preview_response = response.model_copy(
+        update={"response": {"preview": result.preview, "note": note(result)}}
+    )
+    preview_part = part.model_copy(update={"function_response": preview_response})
+    preview_content = content.model_copy(update={"parts": [preview_part]}) if single_part else None
+    made.clear()
+    try:
+        made[note] = (preview_response, preview_part, preview_content)
+    except TypeError:
+        pass
+    return preview_part, preview_content
 
 
 def masked(
@@ -215,12 +296,25 @@ def masked(
         by_content.setdefault(result.content, {})[result.part] = result
     sent = list(contents)
     for index, changes in by_content.items():
-        parts = list(contents[index].parts or [])
-        for position, result in changes.items():
-            response = parts[position].function_response
+        content = contents[index]
+        raw_parts = content.parts or ()
+        if len(raw_parts) == 1 and 0 in changes:
+            part = raw_parts[0]
+            response = part.function_response
             assert response is not None
-            parts[position] = parts[position].model_copy(
-                update={"function_response": _preview(response, result, note)}
+            _, preview_content = _preview_objects(
+                content, part, response, changes[0], note, single_part=True
             )
-        sent[index] = contents[index].model_copy(update={"parts": parts})
+            assert preview_content is not None
+            sent[index] = preview_content
+            continue
+        parts = list(raw_parts)
+        for position, result in changes.items():
+            part = parts[position]
+            response = part.function_response
+            assert response is not None
+            parts[position], _ = _preview_objects(
+                content, part, response, result, note, single_part=False
+            )
+        sent[index] = content.model_copy(update={"parts": parts})
     return sent
