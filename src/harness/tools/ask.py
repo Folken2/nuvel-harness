@@ -35,17 +35,20 @@ class AskOption(BaseModel):
     # The lengths are shown in the schema and checked in _problem, which says which
     # option is over: validated here, the model would get pydantic's message instead.
     label: str = Field(
-        description='Short choice label, e.g. "1 July, the letter".',
+        description='The choice in a few words, such as "1 July, the letter".',
         json_schema_extra={"maxLength": MAX_LABEL_CHARS},
     )
     consequence: str = Field(
-        description='Brief impact, e.g. "38 invoices, 11,940 over".',
+        description='One short line on what follows, such as "38 invoices, 11,940 over".',
         json_schema_extra={"maxLength": MAX_CONSEQUENCE_CHARS},
     )
     # Required, with no default: a schema that offered it as optional led the model to
     # leave it out. At most one is true; none is fine when nothing favours one.
     recommended: bool = Field(
-        description="True on at most one option when facts favour it; false on all for pure preference."
+        description=(
+            "True on the one option you'd pick, when the facts favour it. False on every "
+            "option when it's the person's own choice, such as a day or a name they prefer."
+        )
     )
 
 
@@ -87,20 +90,29 @@ def ask_person(
     options: Annotated[list[AskOption], Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)],
     tool_context: ToolContext,
 ) -> dict[str, Any] | None:
-    """Asks the person one decision question and pauses for their reply.
+    """Asks the person one question and waits for their answer before going on.
 
-    Use only when a real decision is needed to avoid wasted work or unwanted
-    outcomes (e.g. conflicting sources, distinct approaches, or when a tool
-    asks for confirmation). Skip it for things you can check yourself or routine
-    next steps.
+    Use it only when you can't go on without the person's decision and a wrong
+    guess would waste real work or do something they didn't want, such as two
+    sources that disagree on a number, or a choice between approaches with
+    different results. Don't use it for something you can find out yourself,
+    for permission to take the next step of a task you were asked to do, or to
+    ask whether they want more. Do use it when a tool's result tells you to ask
+    the person before going on.
 
-    Ask one question at a time and don't repeat it in your reply text. Returns
-    {"answer": "...", "option": "picked label or null", "files": ["attached
-    conversation file names, if any"]}.
+    Ask one question at a time. The person sees it with your options and picks
+    one, or types something else, and may attach files. The answer is this
+    call's result: {"answer": "...", "option": "the label they picked, or null
+    if they typed", "files": ["names of files they attached, when any"]}. The
+    files are in this conversation's files under those names: open them as you
+    would any file the person shared.
+    Don't repeat the question in your reply text: the person sees it already.
 
     Args:
-      question: 1-2 plain sentences in the user's language with the facts needed to decide.
-      options: Choices the person can pick from (they can also type a custom reply).
+      question: One or two plain sentences, in the user's language, with the
+        facts the person needs to decide, such as "The letter says the rate
+        starts 1 July and the contract says 15 June. Which date should I use?"
+      options: The choices the person picks from.
     """
     problem = _problem(question, options)
     if problem:
