@@ -53,15 +53,24 @@ def _checked(item: Any) -> PlanItem | str:
 
 
 def todo_list(todos: Annotated[list[PlanItem], Field(max_length=MAX_ITEMS)]) -> dict[str, Any]:
-    """Updates your plan for multi-step tasks (3+ distinct steps), shown to the person as progress.
+    """Writes your plan for this task, which the person sees as your progress.
 
-    Prefer passing `todos` directly on your own tool calls to save a round trip. For a step
-    starting with a connected app tool, send `todo_list` in the same response before that call
-    rather than on its own. Skip a final call just to mark the last step completed; your final
-    reply finishes it.
+    Use it when a task has three or more distinct steps, such as reading
+    several sources and then producing a file. Don't use it for a question you
+    can just answer or a task of one or two steps.
 
-    Send the full list in order each time (it replaces the previous plan), with one step
-    `in_progress`. Pass an empty list to clear the plan.
+    Never send todo_list on its own: every response you make costs the person
+    time. Put the whole list in the todos field of the call that starts a step
+    instead, the first step included, marking that step in_progress and the
+    finished ones completed. Your own tools take that field; a connected app's
+    tools don't, so for a step that starts with one, send todo_list in the same
+    response, before that call.
+    Don't send a call only to mark the last step completed. Your final reply
+    finishes it.
+
+    Send the whole list every time, in order, and it replaces the last one.
+    Keep exactly one step in_progress. Change the list if the work changes.
+    An empty list clears the plan.
 
     Args:
       todos: Every step, in order.

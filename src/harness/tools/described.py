@@ -144,26 +144,24 @@ def describe(declaration: types.FunctionDeclaration) -> types.FunctionDeclaratio
 _Kept = tuple[tuple[Any, ...], types.FunctionDeclaration, types.FunctionDeclaration]
 
 
-def _declaration_key(tool: FunctionTool) -> tuple[Any, ...]:
-    return (
-        FunctionTool._get_declaration,
-        LongRunningFunctionTool._get_declaration,
-        id(tool.func),
-        getattr(tool.func, "__doc__", None),
-        tuple(tool._ignore_params),
-        tool._api_variant,
-        is_feature_enabled(FeatureName.JSON_SCHEMA_FOR_FUNC_DECL),
-    )
-
-
 def _cached_declaration(
     tool: FunctionTool,
     kept: Optional[_Kept],
     super_get: Callable[[], Optional[types.FunctionDeclaration]],
+    settings: tuple[Any, ...],
 ) -> tuple[Optional[_Kept], Optional[types.FunctionDeclaration]]:
+    """``settings`` are the tool's own declaration settings, read by the tool itself."""
     if tool.func is None:
         return None, super_get()
-    key = _declaration_key(tool)
+    key = (
+        # ADK's method that builds the declaration: a different one (patched, upgraded)
+        # invalidates what was kept.
+        getattr(super_get, "__func__", super_get),
+        id(tool.func),
+        getattr(tool.func, "__doc__", None),
+        settings,
+        is_feature_enabled(FeatureName.JSON_SCHEMA_FOR_FUNC_DECL),
+    )
     if kept is not None and kept[0] == key:
         return kept, clone_declaration(kept[2])
     declaration = super_get()
@@ -184,7 +182,10 @@ class DescribedTool(FunctionTool):
 
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
         self._kept_declaration, declaration = _cached_declaration(
-            self, self._kept_declaration, super()._get_declaration
+            self,
+            self._kept_declaration,
+            super()._get_declaration,
+            (tuple(self._ignore_params), self._api_variant),
         )
         return declaration
 
@@ -196,6 +197,9 @@ class DescribedLongRunningTool(LongRunningFunctionTool):
 
     def _get_declaration(self) -> Optional[types.FunctionDeclaration]:
         self._kept_declaration, declaration = _cached_declaration(
-            self, self._kept_declaration, super()._get_declaration
+            self,
+            self._kept_declaration,
+            super()._get_declaration,
+            (tuple(self._ignore_params), self._api_variant),
         )
         return declaration
