@@ -350,6 +350,7 @@ start reader ([ledger](ledger.md)). The order snippet above shows a realistic se
 | `SteeringPlugin` | Adds the person's mid-run messages before each model call ([runs](runs.md)). |
 | `ToolLedgerPlugin` | Records each tool call that runs in the usage ledger ([ledger](ledger.md)). |
 | `ToolResultLimitPlugin` | Compacts and cuts oversized tool results, keeping the whole as a file ([context](context.md)). |
+| `TracePlugin` | Names each run for its trace ([traces.md](traces.md)). `create_service` adds it. |
 | `TurnLogPlugin` | Logs tool calls and model failures by name, duration and error type. |
 | `TurnTimingPlugin` | Logs where a turn's time to first token went. |
 | `UnavailableToolsPlugin` | Tells the client which connected apps couldn't be loaded ([tools](tools.md)). |

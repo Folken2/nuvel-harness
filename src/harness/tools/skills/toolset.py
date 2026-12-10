@@ -87,6 +87,11 @@ class PluginSkillToolset(BaseToolset):
         self._read_command = read_command
         self._turns: OrderedDict[tuple, _Turn | None] = OrderedDict()
 
+    @property
+    def source(self) -> PluginSource:
+        """Where its skills come from."""
+        return self._loader
+
     async def get_tools(self, readonly_context: Optional[ReadonlyContext] = None) -> list[BaseTool]:
         turn = await self._for_turn(readonly_context)
         if turn is None:

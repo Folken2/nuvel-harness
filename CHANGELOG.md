@@ -15,6 +15,12 @@ figures below are from it, before and after.
 
 ### Added
 
+- **Every agent keeps traces** (`harness.traces`, [docs/traces.md](docs/traces.md)): what
+  each run did, step by step, with its text, tokens, cost, errors and the versions of the
+  prompt, skills and tools it ran with, as OpenTelemetry spans. `create_service` turns them
+  on, in three tables it makes in the session database; `ServiceOptions.traces=None` turns
+  them off. With `TraceOptions.text` on (the default), a service that already sends
+  OpenTelemetry to a tool sends the messages with it.
 - `ClientSettings.lean_tool_results` (default `False`): each request's tool results go to
   the model as the text their tools wrote, without the JSON envelope around it or a second
   copy of the same data as `structuredContent`. Only the request changes, nothing a tool

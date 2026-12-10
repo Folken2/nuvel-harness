@@ -41,6 +41,7 @@ in [adk.md](adk.md).
 | [context.md](context.md) | `harness.context` | Compaction, masking old tool results, prompt cache, window budget |
 | [replies.md](replies.md) | `harness.replies` | Repairing replies a model got slightly wrong |
 | [ledger.md](ledger.md) | `harness.ledger`, `harness.billing` | Pricing and recording every model, tool and compaction call |
+| [traces.md](traces.md) | `harness.traces` | What each run did, step by step, with its versions, as OpenTelemetry |
 | [approval.md](approval.md) | `harness.approval` | Asking the person before a tool with effects runs (changing) |
 | [tools.md](tools.md) | `harness.tools` | The tools and toolsets the agent calls |
 | [plugins.md](plugins.md) | `harness.plugins` | Every plugin, what it hooks and where order matters |

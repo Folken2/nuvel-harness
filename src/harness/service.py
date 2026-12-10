@@ -12,7 +12,8 @@ A product's start-up reads its settings and calls these, then adds what is its o
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+import contextlib
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -28,6 +29,10 @@ from .erasure import AgentDataEraser
 from .runs.registry import RunRegistry
 from .runs.routes import add_run_routes
 from .runs.tasks import TaskBoard
+from .traces.options import TraceOptions
+from .traces.sql_store import SqlTraceStore
+from .traces.store import TraceStore
+from .traces.tracing import Tracing, current_tracing, use_tracing
 
 __all__ = ["Service", "ServiceOptions", "Stores", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
 
@@ -90,7 +95,7 @@ class Stores:
     connect_args: Callable[[str], dict[str, Any]]
     artifact_uri: Optional[str] = None
     # Per engine: ADK's sessions, the resume reader and the eraser each open up to this
-    # many. None: SQLAlchemy's default pool (see session_db_kwargs).
+    # many, and the traces one more. None: SQLAlchemy's default pool (see session_db_kwargs).
     max_connections: Optional[int] = None
 
     def db_kwargs(self) -> dict[str, Any]:
@@ -104,6 +109,14 @@ class Stores:
         if not self.session_uri:
             return InMemorySessionService()
         return DatabaseSessionService(asyncpg_uri(self.session_uri), **self.db_kwargs())
+
+    def traces(self) -> Optional[TraceStore]:
+        """Their place in the session database, over one connection: they are written one
+        at a time. None with sessions in memory."""
+        if not self.session_uri:
+            return None
+        kwargs = session_db_kwargs(self.session_uri, self.connect_args(self.session_uri), 1)
+        return SqlTraceStore(create_async_engine(asyncpg_uri(self.session_uri), **kwargs))
 
     def eraser(self, files_to_clear: FilesToClear) -> AgentDataEraser:
         """Reaches the same stores ADK was given. Connects on first use."""
@@ -141,6 +154,8 @@ class ServiceOptions:
     # The runs people started that may be live at once; past it a new run is refused
     # with 503 "busy" (runs/registry.py). None: no cap.
     max_live_runs: Optional[int] = None
+    # What each run did, step by step (traces/). None: not kept.
+    traces: Optional[TraceOptions] = TraceOptions()
 
 
 @dataclass(frozen=True)
@@ -149,6 +164,26 @@ class Service:
     # Runs that outlive the connection that started them. One registry, so one instance
     # of the service per deployment: see runs/registry.py.
     runs: RunRegistry
+    # None when the options say so.
+    tracing: Optional[Tracing] = None
+
+
+_TRACE_PLUGIN = "harness.plugins.traces.TracePlugin"
+
+Lifespan = Callable[..., Any]
+
+
+def _beside(tracing: Optional[Tracing], lifespan: Optional[Lifespan]) -> Optional[Lifespan]:
+    """The product's lifespan, with traces written while it runs."""
+    if tracing is None:
+        return lifespan
+
+    @contextlib.asynccontextmanager
+    async def both(app: FastAPI) -> AsyncIterator[None]:
+        async with tracing.running(), lifespan(app) if lifespan else contextlib.nullcontext():
+            yield
+
+    return both
 
 
 def create_service(
@@ -162,6 +197,8 @@ def create_service(
     Sessions in a database make every completed event durable, which is what lets an
     interrupted run resume.
     """
+    tracing = Tracing(options.traces, options.traces.store or stores.traces()) if options.traces else None
+    use_tracing(tracing)
     common: dict[str, Any] = dict(
         agents_dir=options.agents_dir,
         web=False,
@@ -169,10 +206,10 @@ def create_service(
         host="",
         url_prefix=None,
         reload_agents=options.reload_agents,
-        extra_plugins=list(options.extra_plugins),
+        extra_plugins=[*options.extra_plugins, *([_TRACE_PLUGIN] if tracing else [])],
         max_llm_calls=options.max_llm_calls,
         artifact_service_uri=stores.artifact_uri,
-        lifespan=options.lifespan,
+        lifespan=_beside(tracing, options.lifespan),
     )
     if stores.session_uri:
         app = get_fast_api_app(
@@ -183,13 +220,17 @@ def create_service(
     else:
         app = get_fast_api_app(session_service_uri=None, use_local_storage=False, **common)
 
+    if tracing is not None:
+        # ADK has made the process's tracer provider by now.
+        tracing.attach()
+
     @app.get("/health")
     async def health():  # no return type: FastAPI would make it a response model
         return {"status": "ok"}
 
     runs = RunRegistry(max_live_runs=options.max_live_runs)
     add_run_routes(app, runs, stores.run_sessions(), tasks(runs), options.safe_to_repeat)
-    return Service(app, runs)
+    return Service(app, runs, tracing)
 
 
 def add_erasure_routes(app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser) -> None:
@@ -198,9 +239,15 @@ def add_erasure_routes(app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser)
     @app.delete("/erasure/apps/{app_name}/users/{user_id}/sessions/{session_id}")
     async def erase_conversation(app_name: str, user_id: str, session_id: str):
         runs.stop_all_of(app_name, user_id, session_id)
-        return (await eraser.erase_conversation(app_name, user_id, session_id)).as_dict()
+        erased = await eraser.erase_conversation(app_name, user_id, session_id)
+        if (tracing := current_tracing()) is not None:
+            await tracing.erase(app_name, user_id, session_id)
+        return erased.as_dict()
 
     @app.delete("/erasure/apps/{app_name}/users/{user_id}")
     async def erase_user(app_name: str, user_id: str):
         runs.stop_all_of(app_name, user_id)
-        return (await eraser.erase_user(app_name, user_id)).as_dict()
+        erased = await eraser.erase_user(app_name, user_id)
+        if (tracing := current_tracing()) is not None:
+            await tracing.erase(app_name, user_id)
+        return erased.as_dict()
