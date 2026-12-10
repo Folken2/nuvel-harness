@@ -19,8 +19,8 @@ class TraceOptions:
     # none, and traces go only to a tool they are sent to.
     store: Optional[TraceStore] = None
     # Whether a step keeps its text: messages, the prompt, what tools were asked and said.
-    # The session database holds most of it already. It also goes to a tool traces are
-    # sent to, when the deployment names one.
+    # The session database holds most of it already. ADK puts it on the spans, so where the
+    # deployment also sends those to a tool (OTEL_EXPORTER_OTLP_*), the tool gets it too.
     text: bool = True
     # Whose run it is. None from it: that run isn't kept.
     owner: Callable[[InvocationContext], Optional[TraceOwner]] = owner_of_session
