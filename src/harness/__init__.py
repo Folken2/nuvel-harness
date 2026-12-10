@@ -18,6 +18,7 @@ __all__ = [
     "runs",
     "service",
     "tools",
+    "traces",
     "voice",
     "wire_names",
 ]
