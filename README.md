@@ -12,6 +12,8 @@ extracted from a production agent platform, where it runs every turn.
   path that masks old tool results and tries once more.
 - **Context management.** Compaction, masking of old tool results, prompt-cache hints and a
   window budget, each a plugin with its own settings.
+- **Traces.** Every run keeps what it did, step by step, with the versions of its prompt,
+  skills and tools, as OpenTelemetry any evaluation tool reads.
 - **Usage metering.** Every model, tool and compaction call is priced and written to a ledger,
   including the attempts a retry or a fallback made.
 - **Approval.** Tools with effects pause the run and ask the person; a policy and a classifier

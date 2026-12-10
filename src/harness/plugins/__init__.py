@@ -17,6 +17,7 @@ from .steering import SteeringPlugin
 from .timing import TurnTimingPlugin
 from .tool_ledger import ToolLedgerPlugin
 from .tool_result_limit import ToolResultLimitPlugin
+from .traces import TracePlugin
 from .turn_log import TurnLogPlugin
 from .unavailable import UnavailableToolsPlugin
 
@@ -39,6 +40,7 @@ __all__ = [
     "SteeringPlugin",
     "ToolLedgerPlugin",
     "ToolResultLimitPlugin",
+    "TracePlugin",
     "TurnLogPlugin",
     "TurnTimingPlugin",
     "UnavailableToolsPlugin",
