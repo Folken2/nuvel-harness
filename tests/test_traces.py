@@ -165,6 +165,27 @@ def test_with_sessions_in_memory_nothing_is_kept_and_runs_go_on(agents):
     assert service.tracing.recorder.take() == []
 
 
+
+
+def test_text_is_put_on_spans_only_to_be_kept(agents):
+    """A tool the spans are sent to gets none from a service that keeps none."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+
+    class Sent(SpanProcessor):
+        said = ""
+
+        def on_end(self, span):
+            self.said += json.dumps(dict(span.attributes), default=str)
+
+    if not hasattr(trace.get_tracer_provider(), "add_span_processor"):
+        trace.set_tracer_provider(TracerProvider())
+    sent = Sent()
+    trace.get_tracer_provider().add_span_processor(sent)
+    run(agents)
+    assert "generate_content" in sent.said and SECRET not in sent.said
+
+
 def test_a_run_is_a_tree_of_its_steps(agents):
     store = recorded(agents)
     [root], [agent] = store.of("run"), store.of("agent")
@@ -209,6 +230,25 @@ def test_without_text_none_is_kept(agents):
     store = recorded(agents, text=False)
     assert store.rows and store.texts == {}
     assert SECRET not in json.dumps(store.rows, default=str)
+
+
+def test_without_text_the_older_schemas_is_dropped_too(agents, monkeypatch):
+    from opentelemetry import trace
+
+    from harness.plugins import TracePlugin
+
+    started = TracePlugin.before_tool_callback
+
+    async def older(self, **kwargs):
+        # What ADK's first telemetry schema, and any field it may add, would say.
+        for name in ("gcp.vertex.agent.tool_call_args", "some.new.field"):
+            trace.get_current_span().set_attribute(name, SECRET)
+        return await started(self, **kwargs)
+
+    monkeypatch.setattr(TracePlugin, "before_tool_callback", older)
+    store = recorded(agents, text=False)
+    assert store.of("tool") and SECRET not in json.dumps(store.rows, default=str)
+    assert all(row["attributes"]["gen_ai.tool.name"] for row in store.of("tool"))
 
 
 def test_a_run_names_the_versions_it_worked_with(agents):

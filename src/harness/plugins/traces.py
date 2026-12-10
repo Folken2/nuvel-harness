@@ -47,7 +47,8 @@ class TracePlugin(BasePlugin):
         run = TracedRun(owner)
         run.use(await tracing.options.versions(context))
         tracing.recorder.begin_run(run)
-        if tracing.options.text:
+        # Only to keep: a run whose spans are just sent on says no more than it did.
+        if tracing.options.text and tracing.writer is not None:
             config = context.run_config or RunConfig()
             telemetry = config.telemetry or TelemetryConfig()
             capture = {"capture_message_content": ContentCapturingMode.SPAN_ONLY}

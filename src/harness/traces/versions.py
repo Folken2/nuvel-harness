@@ -36,11 +36,7 @@ class Version:
 
 
 def digest(content: str) -> str:
-    return _short(hashlib.sha256(content.encode("utf-8")))
-
-
-def _short(summed: hashlib._Hash) -> str:
-    return summed.hexdigest()[:HASH_CHARS]
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:HASH_CHARS]
 
 
 _skills: dict[str, tuple[Version, ...]] = {}
@@ -63,7 +59,7 @@ def _skills_of(plugin: Plugin) -> tuple[Version, ...]:
         summed = hashlib.sha256()
         for path in sorted(files):
             summed.update(f"{path}\0{len(files[path])}\0".encode("utf-8") + files[path])
-        version = _short(summed) if files else plugin.content_hash[:HASH_CHARS]
+        version = summed.hexdigest()[:HASH_CHARS] if files else plugin.content_hash[:HASH_CHARS]
         found.append(Version("skill", f"{plugin.name}:{name}", version))
     if len(_skills) >= 256:
         _skills.clear()

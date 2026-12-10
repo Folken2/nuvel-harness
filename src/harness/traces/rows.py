@@ -28,7 +28,36 @@ WHOLE_TEXTS = (
     TOOLS,
     "gen_ai.tool.call.arguments",
     "gen_ai.tool.call.result",
+    # Where ADK's older schema puts the same.
+    "gcp.vertex.agent.llm_request",
+    "gcp.vertex.agent.llm_response",
+    "gcp.vertex.agent.tool_call_args",
+    "gcp.vertex.agent.tool_response",
+    "gcp.vertex.agent.data",
 )
+# What a step with no text still says. Anything else could quote what someone wrote.
+SAFE_NAMES = frozenset(
+    {
+        "error.type",
+        "gcp.vertex.agent.event_id",
+        "gcp.vertex.agent.invocation_id",
+        "gcp.vertex.agent.session_id",
+        "gen_ai.agent.name",
+        "gen_ai.conversation.id",
+        "gen_ai.operation.name",
+        "gen_ai.provider.name",
+        "gen_ai.response.finish_reasons",
+        "gen_ai.response.model",
+        "gen_ai.skill.name",
+        "gen_ai.system",
+        "gen_ai.tool.call.id",
+        "gen_ai.tool.name",
+        "gen_ai.tool.type",
+        "session.id",
+        "user.id",
+    }
+)
+SAFE_PREFIXES = ("gen_ai.request.", "gen_ai.usage.", "harness.")
 # ADK's span for "these calls ran together": the calls have their own.
 MERGED = "(merged tools)"
 EVENT_ID = "gcp.vertex.agent.event_id"
@@ -104,6 +133,13 @@ def row_of(ended: Ended, *, text: bool) -> Optional[SpanRow]:
             continue
         messages = _parsed(value) if name in MESSAGE_LISTS else None
         names[name] = [keep(_cut_message(m)) for m in messages] if isinstance(messages, list) else keep(_cut(str(value)))
+
+    if not text:
+        attributes = {
+            name: value
+            for name, value in attributes.items()
+            if name in SAFE_NAMES or name.startswith(SAFE_PREFIXES) or name in owner.attributes
+        }
 
     is_run = span.context.span_id == run.span_id
     kind = "run" if is_run else KINDS.get(str(attributes.get("gen_ai.operation.name")), "other")

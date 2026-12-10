@@ -67,7 +67,7 @@ ServiceOptions(agents_dir="agents", traces=TraceOptions(text=True, owner=owner, 
 | Field | Default | What it is |
 | --- | --- | --- |
 | `store` | the session database | Where they go: a `SqlTraceStore` over another database, or a `TraceStore` of the product's |
-| `text` | `True` | Whether a step keeps its text |
+| `text` | `True` | Whether a step keeps its text. Off, only known fields are kept: names, ids, tokens, errors' types |
 | `owner` | the session's | Whose run it is |
 | `versions` | instructions and skills | What a run works with, besides its tools |
 
@@ -78,7 +78,8 @@ each transaction says first.
 ## Send them to a tool
 
 **As they happen**: set OpenTelemetry's own `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and
-`OTEL_EXPORTER_OTLP_HEADERS` on the service. With `text` on the text goes too. A step's cost
+`OTEL_EXPORTER_OTLP_HEADERS` on the service. **With `text` on and a database to
+keep it, the tool gets the text too**: turn `text` off if it may not leave. A step's cost
 is known after it ends, so only kept traces have it.
 
 **What is kept**:
