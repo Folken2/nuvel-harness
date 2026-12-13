@@ -41,8 +41,8 @@ def _tool_sizes(llm_request: Any) -> list[tuple[str, int]]:
 
 def _count_model(models: dict[str, list[int]], event: Event) -> None:
     usage = event.usage_metadata
-    written = (event.custom_metadata or {}).get(wire_names.CACHE_WRITE_TOKENS) or 0
-    counts = models.setdefault(event.model_version or "unknown", [0, 0, 0, 0])
+    written = (getattr(event, "custom_metadata", None) or {}).get(wire_names.CACHE_WRITE_TOKENS) or 0
+    counts = models.setdefault(getattr(event, "model_version", None) or "unknown", [0, 0, 0, 0])
     counts[0] += 1
     counts[1] += usage.prompt_token_count or 0
     counts[2] += usage.cached_content_token_count or 0
