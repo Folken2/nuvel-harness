@@ -326,3 +326,21 @@ def test_arguments_sent_as_text_are_read_as_json():
 
     assert real.parts[0].function_call.args == {"q": 1}
     assert broken.parts[0].function_call.args == {}
+
+
+def test_selecting_a_loaded_tool_again_answers_its_parameters_again():
+    gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
+    deferring = gateway.defer(Listed(_tools()))
+
+    async def scenario():
+        context = _context()
+        await deferring.get_tools(context)
+        first = await gateway.toolset.find_tools("select:mcp_big__search", context)
+        again = await gateway.toolset.find_tools("select:mcp_big__search", context)
+        return first, again, context.state[LOADED]
+
+    first, again, loaded = asyncio.run(scenario())
+
+    assert again == first and again["loaded"][0]["name"] == "mcp_big__search"
+    assert loaded == ["mcp_big__search"]
+

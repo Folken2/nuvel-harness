@@ -90,6 +90,14 @@ def test_no_lookback_point_where_there_is_no_step_before_or_no_room():
     assert with_lookback_point([SYSTEM, ASKED], None) is None
 
 
+def test_the_lookback_point_never_lands_on_an_assistant_message():
+    points = [{"location": "message", "index": -1, "control": {"type": "ephemeral"}}]
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}, {"role": "assistant", "content": "a"}, {"role": "assistant", "content": "b"}]
+
+    assert with_lookback_point(messages, points) == points
+
+
+
 # Through the client
 
 

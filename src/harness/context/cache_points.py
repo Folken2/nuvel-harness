@@ -72,7 +72,7 @@ def _previous_end(messages: Sequence[Any]) -> Optional[int]:
     for index in range(len(messages) - 1, 0, -1):
         if _role(messages[index]) == "assistant":
             before = index - 1
-            return before if _role(messages[before]) != "system" else None
+            return before if _role(messages[before]) in {"user", *_RESULT_ROLES} else None
     return None
 
 
