@@ -15,6 +15,18 @@ figures below are from it, before and after.
 
 ### Added
 
+- **The prompt cache holds across steps that change the end of a request.** A request
+  that ends in messages after its last tool result (a picture or file attached for one
+  step, a note) has its moving cache point on that tool result, so the next request reads
+  it back. A third point marks where the previous step ended, so a step of many parallel
+  calls, past a provider's lookback, still reads the previous write
+  (`harness.context.cache_points`).
+- **A turn's cache use per model** in the turn timing log: a `turn cache:` line with each
+  model's calls, prompt, cached and written tokens and hit rate.
+- **The prefix watch names the message where history changed**, by role and kind
+  (`was=user:text+image now=user:text`).
+- `harness.ledger.current_run_ledger` and `harness.runs.own_messages` are public.
+
 - **Every agent keeps traces** (`harness.traces`, [docs/traces.md](docs/traces.md)): what
   each run did, step by step, with its text, tokens, cost, errors and the versions of the
   prompt, skills and tools it ran with, as OpenTelemetry spans. `create_service` turns them
