@@ -3,7 +3,9 @@
 (tools/gateway/not_loaded.py).
 
 Both come before the approval gate: the gate sees the real tool, and a call that can't
-run is never put to the person.
+run is never put to the person. The answer is rewritten in place and the callback
+returns None: ADK stops at the first plugin that returns a response, and the plugins
+after this one (the ledger's among them) must still see it.
 """
 
 from __future__ import annotations
@@ -35,7 +37,9 @@ class ToolGatewayPlugin(BasePlugin):
     ) -> Optional[LlmResponse]:
         held = self._deferred.of(callback_context.invocation_id)
         real = from_dispatch(llm_response.content, held.keys()) if held else None
-        return llm_response.model_copy(update={"content": real}) if real is not None else None
+        if real is not None:
+            llm_response.content = real
+        return None
 
     async def before_tool_callback(
         self, *, tool: BaseTool, tool_args: dict[str, Any], tool_context: ToolContext

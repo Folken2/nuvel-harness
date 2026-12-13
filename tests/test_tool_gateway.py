@@ -298,10 +298,12 @@ def test_a_call_tool_answer_runs_the_real_tool_and_reads_back_as_call_tool():
         await gateway.toolset.find_tools("select:mcp_big__search", context)
         listed = await deferring.get_tools(context)
         answer = LlmResponse(content=_call("call_tool", {"name": "mcp_big__search", "arguments": {"q": "acme"}}))
-        ran = await plugin.after_model_callback(callback_context=context, llm_response=answer)
-        other = await plugin.after_model_callback(
-            callback_context=context, llm_response=LlmResponse(content=_call("call_tool", {"name": "mcp_small__note", "arguments": {}}))
-        )
+        returned = await plugin.after_model_callback(callback_context=context, llm_response=answer)
+        assert returned is None
+        ran = answer
+        unknown = LlmResponse(content=_call("call_tool", {"name": "mcp_small__note", "arguments": {}}))
+        await plugin.after_model_callback(callback_context=context, llm_response=unknown)
+        other = unknown.content.parts[0].function_call.name
         request = _request(listed)
         request.contents = [_call("mcp_big__search", {"q": "acme"}), _result("mcp_big__search"), _call("mcp_small__note", {}, "c2")]
         await gateway.toolset.process_llm_request(tool_context=context, llm_request=request)
@@ -311,7 +313,7 @@ def test_a_call_tool_answer_runs_the_real_tool_and_reads_back_as_call_tool():
 
     assert ran.content.parts[0].function_call.name == "mcp_big__search"
     assert ran.content.parts[0].function_call.args == {"q": "acme"}
-    assert other is None
+    assert other == "call_tool"
     assert _declared(request) == ["mcp_small__note", "find_tools", "call_tool"]
     sent = [(p.function_call or p.function_response).name for c in request.contents for p in c.parts]
     assert sent == ["call_tool", "call_tool", "mcp_small__note"]
