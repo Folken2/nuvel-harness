@@ -3,6 +3,10 @@
 ``setup_ms`` is run start to the first model request (session load, tool
 attach, request build); ``model_first_token_ms`` is that request to the first
 streamed text. Cached prompt tokens show whether prompt caching hit.
+
+A second line per model the turn called, ``turn cache:``, has what that model's calls
+read from and wrote to the provider's cache and its hit rate (read over prompt): a
+provider caches per model, so a drop on one shows there and not in a turn's total.
 """
 
 from __future__ import annotations
@@ -17,6 +21,8 @@ from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event
 from google.adk.models import LlmRequest
 from google.adk.plugins.base_plugin import BasePlugin
+
+from .. import wire_names
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +39,16 @@ def _tool_sizes(llm_request: Any) -> list[tuple[str, int]]:
     return sorted(sizes, key=lambda item: -item[1])
 
 
+def _count_model(models: dict[str, list[int]], event: Event) -> None:
+    usage = event.usage_metadata
+    written = (event.custom_metadata or {}).get(wire_names.CACHE_WRITE_TOKENS) or 0
+    counts = models.setdefault(event.model_version or "unknown", [0, 0, 0, 0])
+    counts[0] += 1
+    counts[1] += usage.prompt_token_count or 0
+    counts[2] += usage.cached_content_token_count or 0
+    counts[3] += int(written)
+
+
 class TurnTimingPlugin(BasePlugin):
     def __init__(self, clock: Callable[[], float] = time.perf_counter) -> None:
         super().__init__(name="turn_timing")
@@ -45,7 +61,7 @@ class TurnTimingPlugin(BasePlugin):
             self._turns.clear()
         return self._turns.setdefault(
             invocation_id,
-            {"start": self._clock(), "model_calls": 0, "cached": 0, "prompt": 0},
+            {"start": self._clock(), "model_calls": 0, "cached": 0, "prompt": 0, "models": {}},
         )
 
     async def before_run_callback(
@@ -76,6 +92,7 @@ class TurnTimingPlugin(BasePlugin):
         if usage and not event.partial:
             turn["prompt"] += usage.prompt_token_count or 0
             turn["cached"] += usage.cached_content_token_count or 0
+            _count_model(turn["models"], event)
         return None
 
     async def after_run_callback(
@@ -102,6 +119,11 @@ class TurnTimingPlugin(BasePlugin):
             turn["prompt"],
             turn["cached"],
         )
+        for model, (calls, prompt, cached, written) in turn["models"].items():
+            logger.info(
+                "turn cache: model=%s calls=%d prompt_tokens=%d cached_tokens=%d written_tokens=%d hit=%.3f",
+                model, calls, prompt, cached, written, cached / prompt if prompt else 0.0,
+            )
         tools = turn.get("tools") or []
         if tools:
             logger.info(
