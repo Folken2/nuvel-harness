@@ -8,7 +8,8 @@ the compaction summarizer). ``routing/client.py`` builds on this one.
 
 What a provider reports about a whole answer (its cost, the model that ran) is read by
 a function handed in: how it is reported is the provider's business, and reading it is
-the product's (``billing/litellm_hook.py``).
+the product's (``billing/litellm_hook.py``). A cache write reported in LiteLLM's
+nested field is put where ADK reads it (``cache_writes.py``).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import litellm
 from google.adk.models.lite_llm import LiteLLMClient
 
 from . import meter
+from .cache_writes import named
 from .first_chunk import primed
 
 
@@ -44,6 +46,7 @@ class MeteredLiteLLMClient(LiteLLMClient):
         except BaseException as error:
             meter.attempt_failed(error)
             raise
+        response = named(response)
         if self._on_whole_answer is not None and not kwargs.get("stream"):
             # A whole answer carries its cost; a streamed one, on its last chunk.
             self._on_whole_answer(response)
