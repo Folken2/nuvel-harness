@@ -13,6 +13,15 @@ results on, a smaller prompt.
 `benchmarks/long_turn.py` measures it on a scripted conversation of sixty model steps; the
 figures below are from it, before and after.
 
+### Fixed
+
+- **Prompt-cache writes reported in LiteLLM's nested field are counted.** ADK reads a
+  cache write only at the top of the usage, so a provider or router that reports it in
+  `prompt_tokens_details.cache_write_tokens` had none recorded: the ledger priced writes
+  as plain input and the turn's cache line showed nothing written. Every request through
+  `MeteredLiteLLMClient` now has the count where ADK reads it, whole or streamed
+  (`harness.ledger.cache_writes`).
+
 ### Added
 
 - **The prompt cache holds across steps that change the end of a request.** A request
