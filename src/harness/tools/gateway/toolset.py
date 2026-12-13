@@ -25,7 +25,7 @@ from google.genai import types
 from ..described import DescribedTool
 from .catalog import catalog_text
 from .declarations import schema_of
-from .deferred import DeferredTools, loaded_names, with_loaded
+from .deferred import DeferredTools, with_loaded
 from .dispatch import to_dispatch
 from .search import is_select, rank, select
 
