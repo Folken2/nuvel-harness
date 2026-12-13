@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from typing import AsyncIterator, Optional
 
 from .client import MeteredLiteLLMClient
-from .context import LedgerContext, RunStart, context_from_state
+from .context import LedgerContext, RunStart, context_from_state, current_run_ledger
 from .direct_call import one_call_at_a_time
 from .entries import RequestedModel, settled_entry
 from .registry import COMPACTION, IMAGE, Kind, LedgerRegistry, MODEL, ModelIds, REGISTRY, TOOL, UnregisteredKind
@@ -62,6 +62,7 @@ __all__ = [
     "COMPACTION",
     "connect",
     "context_from_state",
+    "current_run_ledger",
     "direct_call",
     "IMAGE",
     "INVOCATION_KINDS",

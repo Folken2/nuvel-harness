@@ -7,8 +7,8 @@ overloaded server is waited out and sent again, then falls back the same way; a
 request too long for the model is sent once more with older tool results masked.
 ``routing/retry_policy.py`` decides each step.
 
-A request that ends in a file or a picture attached for one step has its moving cache
-point put on the tool result before it (``context/cache_points.py``), so the next
+A request that ends in messages after its last tool result (a file or a picture
+attached for one step, a note) has its moving cache point put on that tool result (``context/cache_points.py``), so the next
 request reads the cached prefix back.
 
 Where a product turns it on, each request's tool results go out leaned

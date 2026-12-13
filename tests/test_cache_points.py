@@ -135,6 +135,16 @@ def _send(base: str, messages: list) -> None:
     )
 
 
+def _unmarked(value):
+    if isinstance(value, dict) and isinstance(value.get("content"), str):
+        value = {**value, "content": [{"type": "text", "text": value["content"]}]}
+    if isinstance(value, dict):
+        return {k: _unmarked(v) for k, v in value.items() if k != "cache_control"}
+    if isinstance(value, list):
+        return [_unmarked(v) for v in value]
+    return value
+
+
 def test_the_provider_gets_the_point_on_the_result_not_on_the_picture_sent_once(provider):
     base, bodies = provider
     with_picture = [SYSTEM, ASKED, _call("c1"), _result("c1"), PICTURE]
@@ -144,6 +154,4 @@ def test_the_provider_gets_the_point_on_the_result_not_on_the_picture_sent_once(
     first, second = bodies
     assert _marked(first) == [0, 3]
     assert _marked(second) == [0, 5]
-    # The next request starts with everything up to the first one's point.
-    unmarked = [json.dumps({k: v for k, v in m.items() if k != "cache_control"}) for m in second["messages"][1:3]]
-    assert unmarked == [json.dumps({k: v for k, v in m.items() if k != "cache_control"}) for m in first["messages"][1:3]]
+    assert _unmarked(second["messages"][:4]) == _unmarked(first["messages"][:4])
