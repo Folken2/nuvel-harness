@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from harness.context.cache_points import steady_cache_points
+from harness.context.cache_points import steady_cache_points, with_lookback_point
 from harness.routing import retry_policy
 from harness.routing.client import ClientSettings, KeyedLiteLLMClient
 
@@ -70,6 +70,24 @@ def test_points_it_doesnt_know_are_left_as_they_are():
     assert steady_cache_points(messages, own) == own
     assert steady_cache_points(messages, None) is None
     assert steady_cache_points([], ADK_POINTS) == ADK_POINTS
+
+
+def test_a_point_marks_where_the_step_before_ended_so_a_wide_step_still_reads_it():
+    calls = {"role": "assistant", "content": None, "tool_calls": [_call(f"c{i}")["tool_calls"][0] for i in range(12)]}
+    messages = [SYSTEM, ASKED, _call("a"), _result("a"), calls, *(_result(f"c{i}") for i in range(12))]
+
+    points = with_lookback_point(messages, ADK_POINTS)
+
+    assert points[:2] == ADK_POINTS
+    assert points[2] == {"location": "message", "index": 3, "control": {"type": "ephemeral"}}
+
+
+def test_no_lookback_point_where_there_is_no_step_before_or_no_room():
+    assert with_lookback_point([SYSTEM, ASKED], ADK_POINTS) == ADK_POINTS
+    assert with_lookback_point([SYSTEM, {"role": "assistant", "content": "Hi"}], ADK_POINTS) == ADK_POINTS
+    full = ADK_POINTS + [{"location": "message", "index": 1, "control": {}}, {"location": "message", "index": 2, "control": {}}]
+    assert with_lookback_point([SYSTEM, ASKED, _call("a"), _result("a"), _call("b"), _result("b")], full) == full
+    assert with_lookback_point([SYSTEM, ASKED], None) is None
 
 
 # Through the client
@@ -152,6 +170,6 @@ def test_the_provider_gets_the_point_on_the_result_not_on_the_picture_sent_once(
     _send(base, [SYSTEM, ASKED, _call("c1"), _result("c1"), _call("c2"), _result("c2")])
 
     first, second = bodies
-    assert _marked(first) == [0, 3]
-    assert _marked(second) == [0, 5]
+    assert _marked(first) == [0, 1, 3]
+    assert _marked(second) == [0, 3, 5]
     assert _unmarked(second["messages"][:4]) == _unmarked(first["messages"][:4])

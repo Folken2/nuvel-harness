@@ -12,6 +12,13 @@ last tool result instead. Whatever comes after it, sent once or kept, is read in
 this call, and the next call reads everything up to the point back. Requests that end
 any other way keep their point where it was.
 
+A provider looks back only so far from a point for a prefix it cached (Anthropic: twenty
+blocks), and one step of many parallel calls adds more than that. So a third point goes
+where the step before this one ended, the message before the last assistant message:
+the point the previous request wrote at, which this one reads back however wide the
+newest step is (``with_lookback_point``). It is added only while there is room, at most
+four points in all.
+
 This works on the messages LiteLLM sends (the OpenAI chat format) and on LiteLLM's
 ``cache_control_injection_points``, never on the session.
 """
@@ -21,7 +28,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Optional
 
-__all__ = ["steady_cache_points"]
+__all__ = ["steady_cache_points", "with_lookback_point"]
+
+MAX_POINTS = 4
 
 _RESULT_ROLES = frozenset({"tool", "tool_responses"})
 
@@ -57,3 +66,33 @@ def steady_cache_points(messages: Sequence[Any], points: Any) -> Any:
     if kept is None:
         return points
     return [{**point, "index": kept} if _is_last_message(point, len(messages)) else point for point in points]
+
+
+def _previous_end(messages: Sequence[Any]) -> Optional[int]:
+    for index in range(len(messages) - 1, 0, -1):
+        if _role(messages[index]) == "assistant":
+            before = index - 1
+            return before if _role(messages[before]) != "system" else None
+    return None
+
+
+def with_lookback_point(messages: Sequence[Any], points: Any) -> Any:
+    """``points`` with one more on the message where the step before the newest one
+    ended; ``points`` as given when there is no such step, no room, or a point there."""
+    if not isinstance(points, list) or len(points) >= MAX_POINTS:
+        return points
+    end = _previous_end(messages)
+    last = next((point for point in points if _is_last_message(point, len(messages)) or _is_message_index(point)), None)
+    if end is None or last is None or any(_is_message_index(point) and point["index"] == end for point in points):
+        return points
+    return [*points, {"location": "message", "index": end, "control": last.get("control", {"type": "ephemeral"})}]
+
+
+def _is_message_index(point: Any) -> bool:
+    return (
+        isinstance(point, dict)
+        and point.get("location") == "message"
+        and point.get("role") is None
+        and isinstance(point.get("index"), int)
+        and not isinstance(point.get("index"), bool)
+    )

@@ -8,7 +8,8 @@ request too long for the model is sent once more with older tool results masked.
 ``routing/retry_policy.py`` decides each step.
 
 A request that ends in messages after its last tool result (a file or a picture
-attached for one step, a note) has its moving cache point put on that tool result (``context/cache_points.py``), so the next
+attached for one step, a note) has its moving cache point put on that tool result, and a point marks where the step
+before ended, so a wide step still reads the previous write back (``context/cache_points.py``), so the next
 request reads the cached prefix back.
 
 Where a product turns it on, each request's tool results go out leaned
@@ -32,7 +33,7 @@ from typing import Any
 
 import litellm
 
-from ..context.cache_points import steady_cache_points
+from ..context.cache_points import steady_cache_points, with_lookback_point
 from ..context.lean_results import lean_tool_messages
 from ..context.masking import mask_old_tool_results
 from ..ledger import meter
@@ -133,8 +134,8 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         if "cache_control_injection_points" in kwargs and isinstance(messages, list):
             kwargs = {
                 **kwargs,
-                "cache_control_injection_points": steady_cache_points(
-                    messages, kwargs["cache_control_injection_points"]
+                "cache_control_injection_points": with_lookback_point(
+                    messages, steady_cache_points(messages, kwargs["cache_control_injection_points"])
                 ),
             }
         if settings.request_timeout_seconds > 0 and "timeout" not in kwargs:
