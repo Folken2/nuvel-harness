@@ -62,27 +62,32 @@ from [plugins](plugins.md) to finish their job; each section names it.
   `select:name_a,name_b` or keywords (`+word` must match; at most 5 tools). A loaded tool
   is callable from the model's next step, and the loaded names live in session state
   (`agent_loaded_tools`), so a new turn or a resumed run keeps them.
-- **A search loads the tools that answer it, and few besides.** A loaded tool is declared
-  at every later model call, so one loaded for nothing is paid for until the conversation
-  ends. A name is read as its words, however the server wrote it (`create_event`,
+- **A search loads the tools that answer it, and few besides.** A loaded tool's
+  parameters stay in the conversation, so one loaded for nothing is paid for until the
+  conversation ends. A name is read as its words, however the server wrote it (`create_event`,
   `createEvent`, `CREATE_EVENT`); a plural or a verb's ending doesn't keep a word from
   matching; a word few tools have counts more than one most have; words such as "the" and
   "to" are left out; and only matches near the best one are loaded. On the labelled set in
   `tests/tool_search_cases.py` (134 tools, 50 searches) a tool that answers the search is
   loaded for 49 and 175 tools are loaded in all; counting words, as before, finds 47 and
   loads 226 (`tests/test_tool_search.py`).
-- **The answer names what was loaded, without its parameters.** `find_tools` returns each
-  loaded tool's name and one-line description. The parameters are in the tool's
-  declaration from the next step on; a copy in the answer would be sent again with every
-  later call.
-- **The cached prefix moves once per load.** Loaded tools' declarations go last, after
-  `find_tools`, in the order they were loaded. On a step with nothing held back the
-  gateway adds nothing to the request.
+- **The answer carries the loaded tools' parameters.** `find_tools` returns each loaded
+  tool's name, description and parameters (`declarations.schema_of`).
+- **A load never changes the declared tools.** On a step with something held back the
+  gateway declares `find_tools` and `call_tool(name, arguments)`, and takes loaded tools'
+  declarations out of the request; they stay listed, so ADK can run them. The model calls
+  a loaded tool through `call_tool`; the plugin's after-model callback turns that into a
+  call of the real tool, so the approval gate, the events and the ledger see its own
+  name, and arguments sent as JSON text are parsed. Each request turns calls of held-back
+  tools and their results back into `call_tool` ones (`dispatch.py`), the same way every
+  time, so the prefix a provider cached holds through a load. `call_tool` itself only
+  answers a name that isn't loaded. On a step with nothing held back the gateway adds
+  nothing to the request.
 - **A call to a tool not loaded loads it, and is answered, not run.**
   `ToolGateway.plugin()` returns a plugin that answers such a call with `not_loaded_yet`
   before the approval gate, so nobody is asked about it. The call named the tool the
-  model wants, so it is loaded there and then, and the model's next step calls it with
-  its parameters in sight: one model step where sending it to `find_tools` first took
+  model wants, so it is loaded there and then, the answer carries its parameters, and the
+  model's next step calls it through `call_tool`: one model step where sending it to `find_tools` first took
   two. The arguments of the first call are never used: they were written without the
   tool's parameters.
 
