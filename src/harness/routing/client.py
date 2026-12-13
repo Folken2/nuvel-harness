@@ -7,6 +7,10 @@ overloaded server is waited out and sent again, then falls back the same way; a
 request too long for the model is sent once more with older tool results masked.
 ``routing/retry_policy.py`` decides each step.
 
+A request that ends in a file or a picture attached for one step has its moving cache
+point put on the tool result before it (``context/cache_points.py``), so the next
+request reads the cached prefix back.
+
 Where a product turns it on, each request's tool results go out leaned
 (``context/lean_results.py``): the text a tool wrote, without the JSON around it that
 only a program reads. Only the request changes, on every route alike.
@@ -28,6 +32,7 @@ from typing import Any
 
 import litellm
 
+from ..context.cache_points import steady_cache_points
 from ..context.lean_results import lean_tool_messages
 from ..context.masking import mask_old_tool_results
 from ..ledger import meter
@@ -125,6 +130,13 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         settings = self._settings()
         if settings.lean_tool_results and isinstance(messages, list):
             messages = lean_tool_messages(messages)
+        if "cache_control_injection_points" in kwargs and isinstance(messages, list):
+            kwargs = {
+                **kwargs,
+                "cache_control_injection_points": steady_cache_points(
+                    messages, kwargs["cache_control_injection_points"]
+                ),
+            }
         if settings.request_timeout_seconds > 0 and "timeout" not in kwargs:
             kwargs = {**kwargs, "timeout": settings.request_timeout_seconds}
         route = current_route()

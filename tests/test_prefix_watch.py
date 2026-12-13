@@ -168,3 +168,15 @@ def test_masking_old_results_breaks_it_once_per_batch_and_the_log_says_so(caplog
     assert changes[0] == FIRST and len(changes) == 11
     # Ten pages are masked in three batches (test_old_results.py): three breaks, no more.
     assert changes.count(HISTORY) == 3 and changes.count(SAME) == 7
+
+
+def test_a_history_change_names_the_kind_of_message_that_changed():
+    picture = types.Part.from_bytes(data=b"png", mime_type="image/png")
+    before = _request("hi", "look")
+    before.contents.append(types.Content(role="user", parts=[types.Part(text="page 1:"), picture]))
+    after = _request("hi", "look", "next")
+
+    found = compare(fingerprint(before), fingerprint(after))
+
+    assert (found.change, found.kept, found.was, found.became) == (HISTORY, 2, "user:text+image", "user:text")
+    assert compare(fingerprint(_request("hi")), fingerprint(_request("hi", "more"))).was == ""

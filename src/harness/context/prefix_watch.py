@@ -45,6 +45,7 @@ class Fingerprint:
     tools: str
     # One digest per message of the conversation, in order.
     messages: tuple[str, ...]
+    shapes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,8 @@ class Comparison:
     before: int
     # How many messages this call sends.
     now: int
+    was: str = ""
+    became: str = ""
 
     @property
     def broken(self) -> bool:
@@ -238,13 +241,38 @@ def _tools_digest(tools: Any) -> str:
     return digest.hexdigest()[:12]
 
 
+def _part_kind(part: types.Part) -> str:
+    if part.function_call is not None:
+        return "call"
+    if part.function_response is not None:
+        return "result"
+    if part.text is not None:
+        return "thought" if part.thought else "text"
+    if part.inline_data is not None:
+        mime = part.inline_data.mime_type or ""
+        return "image" if mime.startswith("image/") else "file"
+    if part.file_data is not None:
+        return "file"
+    return "other"
+
+
+def _shape(content: types.Content) -> str:
+    kinds = list(dict.fromkeys(_part_kind(part) for part in content.parts or []))
+    return f"{content.role or '?'}:{'+'.join(kinds) or 'empty'}"
+
+
 def fingerprint(request: LlmRequest) -> Fingerprint:
     config = request.config
     return Fingerprint(
         instruction=_instruction_digest(config.system_instruction if config else None),
         tools=_tools_digest(config.tools if config else None),
         messages=tuple(_message_digest(content) for content in request.contents),
+        shapes=tuple(_shape(content) for content in request.contents),
     )
+
+
+def _shape_at(fingerprint: Fingerprint, index: int) -> str:
+    return fingerprint.shapes[index] if index < len(fingerprint.shapes) else "-"
 
 
 def compare(previous: Optional[Fingerprint], current: Fingerprint) -> Comparison:
@@ -263,4 +291,6 @@ def compare(previous: Optional[Fingerprint], current: Fingerprint) -> Comparison
         return Comparison(TOOLS, 0, before, now)
     if previous.instruction != current.instruction:
         return Comparison(INSTRUCTION, 0, before, now)
-    return Comparison(SAME if kept == before else HISTORY, kept, before, now)
+    if kept == before:
+        return Comparison(SAME, kept, before, now)
+    return Comparison(HISTORY, kept, before, now, _shape_at(previous, kept), _shape_at(current, kept))
