@@ -15,6 +15,18 @@ figures below are from it, before and after.
 
 ### Added
 
+- **The prompt cache holds across steps that change the end of a request.** A request
+  that ends in messages after its last tool result (a picture or file attached for one
+  step, a note) has its moving cache point on that tool result, so the next request reads
+  it back. A third point marks where the previous step ended, so a step of many parallel
+  calls, past a provider's lookback, still reads the previous write
+  (`harness.context.cache_points`).
+- **A turn's cache use per model** in the turn timing log: a `turn cache:` line with each
+  model's calls, prompt, cached and written tokens and hit rate.
+- **The prefix watch names the message where history changed**, by role and kind
+  (`was=user:text+image now=user:text`).
+- `harness.ledger.current_run_ledger` and `harness.runs.own_messages` are public.
+
 - **Every agent keeps traces** (`harness.traces`, [docs/traces.md](docs/traces.md)): what
   each run did, step by step, with its text, tokens, cost, errors and the versions of the
   prompt, skills and tools it ran with, as OpenTelemetry spans. `create_service` turns them
@@ -62,13 +74,21 @@ figures below are from it, before and after.
   labelled set in `tests/tool_search_cases.py` (134 tools, 50 searches): a fitting tool
   loaded for 49 searches and 175 tools loaded in all, where counting words found 47 and
   loaded 226.
-- **`find_tools` answers with each loaded tool's name and one-line description**, no
-  longer its parameters, which are declared from the next step on. Its docstring changed
-  with it, so a product's snapshot of the tools a model is declared changes.
+- **Loading a tool no longer changes the tools a model is declared.** A provider caches a
+  prompt in the order tools, system, messages, so a declaration added at a load started
+  the cache over for the whole conversation. Loaded tools are now called through one
+  declared tool, `call_tool(name, arguments)`, and `find_tools` answers with each loaded
+  tool's name, description and parameters, a message cached like any other. The model's
+  `call_tool` call is turned into the real tool's before the approval gate, so the gate,
+  the events and the ledger see the tool by its own name; each request turns those calls
+  back into `call_tool` ones, the same way every time. On the benchmark: input tokens
+  billed with a prompt cache 1,508,030 to 1,219,720 (-19%), tokens written again after a
+  tool load 265,304 to 7,249, calls that lost the cache 9 to 6. The gateway's declared
+  tools and docstrings changed, so a product's snapshot of them changes.
 - **A call to a tool on the list that isn't loaded loads it.** It is answered
-  `not_loaded_yet` and the model's next step calls it with its parameters declared: one
-  model step where the old `not_loaded` answer, which sent the model to `find_tools`, took
-  two. The status `not_loaded` is no longer returned.
+  `not_loaded_yet` with the tool's parameters, and the model's next step calls it through
+  `call_tool`: one model step where the old `not_loaded` answer, which sent the model to
+  `find_tools`, took two. The status `not_loaded` is no longer returned.
 - **The approval gate asks its two questions at once** where the second is asked whatever
   the first answers (after outside content was read, for a call that gets a card when it
   asks). The person waits for the slower of the two, not for both in a row. The same calls

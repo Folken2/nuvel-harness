@@ -28,7 +28,7 @@ The constraints, each stated in the plugin's source:
 | `HandBackPlugin` | after `SteeringPlugin` (the task's report goes into the history before the call it handed back) and after `RunLimits` |
 | `BadRepliesPlugin` | right after `PlanFieldPlugin`; before `ApprovalPlugin`; before the ledger, cache-usage and log plugins, so they see the repaired reply |
 | `LoopGuardPlugin` | after `BadRepliesPlugin`, and before `ApprovalPlugin` (a call that won't run is never put to the person) |
-| tool gateway plugin | before `ApprovalPlugin` |
+| tool gateway plugin | before `ApprovalPlugin`; after `PlanFieldPlugin` (a `call_tool` answer keeps only its `name` and `arguments`, so the plan is lifted first) and before `LoopGuardPlugin` and `BadRepliesPlugin`, which read a call by its tool's name |
 | `ToolLedgerPlugin` | right after `ApprovalPlugin` (a held or denied call is not recorded as run), and before `ToolResultLimitPlugin` |
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
 | `ProgressReminderPlugin` | after every plugin that rewrites or adds to the request's messages (`SteeringPlugin`, `OldResultsPlugin`, `ContextBudgetPlugin`), so it counts what the model will see; before `PrefixWatchPlugin` |

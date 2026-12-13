@@ -3,7 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from google.adk.models import LlmRequest
+from google.adk.models import LlmRequest, LlmResponse
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.base_toolset import BaseToolset
 from google.genai import types
@@ -12,6 +12,7 @@ from harness.tools.gateway import ToolGateway
 from harness.tools.gateway.catalog import LINE_LIMIT, TAG, catalog_text, line_of
 from harness.tools.gateway.deferred import LOADED
 from harness.tools.gateway.deferring import deferred_names
+from harness.tools.gateway.dispatch import from_dispatch
 from harness.tools.gateway.search import rank, select
 
 LONG = " ".join(["Explains every field of the request in detail."] * 60)
@@ -140,7 +141,7 @@ def _declared(request: LlmRequest) -> list[str]:
     return [d.name for tool in request.config.tools or [] for d in tool.function_declarations or []]
 
 
-def test_loading_is_mid_turn_lasts_the_conversation_and_moves_declarations_last():
+def test_loading_is_mid_turn_lasts_the_conversation_and_never_changes_the_declared_tools():
     gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
     server = Listed(_tools())
     deferring = gateway.defer(server)
@@ -154,17 +155,11 @@ def test_loading_is_mid_turn_lasts_the_conversation_and_moves_declarations_last(
         request = _request(first)
         await gateway.toolset.process_llm_request(tool_context=context, llm_request=request)
         assert "## Tools to load" in request.config.system_instruction
-        assert _declared(request) == ["mcp_small__note", "find_tools"]
+        assert _declared(request) == ["mcp_small__note", "find_tools", "call_tool"]
 
         answer = await gateway.toolset.find_tools("select:mcp_big__search,mcp_big__create_event", context)
-        # A name and a line each: the parameters are declared from the next step on, and a
-        # copy of them here would be sent again with every later call.
-        assert answer == {
-            "loaded": [
-                {"name": "mcp_big__search", "description": "Searches the big server."},
-                {"name": "mcp_big__create_event", "description": "Creates a calendar event."},
-            ]
-        }
+        assert [tool["name"] for tool in answer["loaded"]] == ["mcp_big__search", "mcp_big__create_event"]
+        assert answer["loaded"][0]["description"].startswith("Searches the big server.")
         assert state[LOADED] == ["mcp_big__search", "mcp_big__create_event"]
 
         # The next step of the same run: the loaded tools are listed, the server isn't asked again.
@@ -172,7 +167,7 @@ def test_loading_is_mid_turn_lasts_the_conversation_and_moves_declarations_last(
         assert set(_names(second)) == {"mcp_small__note", "mcp_big__search", "mcp_big__create_event"}
         request = _request(second)
         await gateway.toolset.process_llm_request(tool_context=context, llm_request=request)
-        assert _declared(request) == ["mcp_small__note", "find_tools", "mcp_big__search", "mcp_big__create_event"]
+        assert _declared(request) == ["mcp_small__note", "find_tools", "call_tool"]
         assert server.listings == 1
 
         # A new turn reads the loaded set back from the conversation's state.
@@ -248,6 +243,7 @@ def test_a_call_to_a_tool_not_loaded_loads_it_and_is_answered_not_run():
     before, loaded, next_step, real, other, same_step, at_the_end = asyncio.run(scenario())
 
     assert before["status"] == "not_loaded_yet" and "didn't run" in before["note"]
+    assert before["tool"]["name"] == "mcp_big__search"
     assert loaded == ["mcp_big__search"]
     assert set(next_step) == {"mcp_small__note", "mcp_big__search"}
     assert real is None and other is None
@@ -282,3 +278,69 @@ def test_the_held_back_tools_are_counted_once_per_run_not_at_every_step():
     assert 0 < after_one_step == len(counted)
     # And a server is counted only until it is past the threshold: two of the big one's three.
     assert counted == ["mcp_big__create_event", "mcp_big__list_events", "mcp_small__note"]
+
+
+def _call(name: str, args: dict, call_id: str = "c1") -> types.Content:
+    return types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(id=call_id, name=name, args=args))])
+
+
+def _result(name: str, call_id: str = "c1") -> types.Content:
+    return types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(id=call_id, name=name, response={"ok": True}))])
+
+
+def test_a_call_tool_answer_runs_the_real_tool_and_reads_back_as_call_tool():
+    gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
+    deferring = gateway.defer(Listed(_tools()))
+    plugin = gateway.plugin()
+
+    async def scenario():
+        context = _context()
+        await gateway.toolset.find_tools("select:mcp_big__search", context)
+        listed = await deferring.get_tools(context)
+        answer = LlmResponse(content=_call("call_tool", {"name": "mcp_big__search", "arguments": {"q": "acme"}}))
+        returned = await plugin.after_model_callback(callback_context=context, llm_response=answer)
+        assert returned is None
+        ran = answer
+        unknown = LlmResponse(content=_call("call_tool", {"name": "mcp_small__note", "arguments": {}}))
+        await plugin.after_model_callback(callback_context=context, llm_response=unknown)
+        other = unknown.content.parts[0].function_call.name
+        request = _request(listed)
+        request.contents = [_call("mcp_big__search", {"q": "acme"}), _result("mcp_big__search"), _call("mcp_small__note", {}, "c2")]
+        await gateway.toolset.process_llm_request(tool_context=context, llm_request=request)
+        return ran, other, request
+
+    ran, other, request = asyncio.run(scenario())
+
+    assert ran.content.parts[0].function_call.name == "mcp_big__search"
+    assert ran.content.parts[0].function_call.args == {"q": "acme"}
+    assert other == "call_tool"
+    assert _declared(request) == ["mcp_small__note", "find_tools", "call_tool"]
+    sent = [(p.function_call or p.function_response).name for c in request.contents for p in c.parts]
+    assert sent == ["call_tool", "call_tool", "mcp_small__note"]
+    assert request.contents[0].parts[0].function_call.args == {"name": "mcp_big__search", "arguments": {"q": "acme"}}
+
+
+def test_arguments_sent_as_text_are_read_as_json():
+    real = from_dispatch(_call("call_tool", {"name": "t", "arguments": '{"q": 1}'}), {"t"})
+    broken = from_dispatch(_call("call_tool", {"name": "t", "arguments": "{nope"}), {"t"})
+
+    assert real.parts[0].function_call.args == {"q": 1}
+    assert broken.parts[0].function_call.args == {}
+
+
+def test_selecting_a_loaded_tool_again_answers_its_parameters_again():
+    gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
+    deferring = gateway.defer(Listed(_tools()))
+
+    async def scenario():
+        context = _context()
+        await deferring.get_tools(context)
+        first = await gateway.toolset.find_tools("select:mcp_big__search", context)
+        again = await gateway.toolset.find_tools("select:mcp_big__search", context)
+        return first, again, context.state[LOADED]
+
+    first, again, loaded = asyncio.run(scenario())
+
+    assert again == first and again["loaded"][0]["name"] == "mcp_big__search"
+    assert loaded == ["mcp_big__search"]
+

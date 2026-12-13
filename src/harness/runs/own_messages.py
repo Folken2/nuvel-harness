@@ -18,6 +18,8 @@ from google.genai import types
 
 from .. import wire_names
 
+__all__ = ["is_own_message", "own_message"]
+
 
 def own_message(invocation_id: str, text: str, last_event: Optional[Event]) -> Event:
     """The message as the session keeps it, placed after ``last_event``."""

@@ -44,7 +44,7 @@ class PrefixWatchPlugin(BasePlugin):
         while len(self._last) > REMEMBERED_SESSIONS:
             self._last.popitem(last=False)
         logger.info(
-            "prompt prefix: run=%s change=%s kept=%d/%d messages=%d instruction=%s tools=%s",
+            "prompt prefix: run=%s change=%s kept=%d/%d messages=%d instruction=%s tools=%s%s",
             callback_context.invocation_id,
             found.change,
             found.kept,
@@ -52,5 +52,6 @@ class PrefixWatchPlugin(BasePlugin):
             found.now,
             current.instruction,
             current.tools,
+            f" was={found.was} now={found.became}" if found.was else "",
         )
         return None
