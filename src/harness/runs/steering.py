@@ -34,7 +34,10 @@ logger = logging.getLogger(__name__)
 # The Postgres store reads events back by timestamp, and ADK stamps the model's reply
 # before the callback that writes this one runs. Just after the session's last event
 # is before that reply, which was stamped after that event was written to the store.
-AFTER_LAST_EVENT_SECONDS = 1e-6
+# Two microseconds, not one: a timestamp is a float, spaced about 0.24 µs apart at today's
+# values, so one microsecond after it can round to the same microsecond in a store that
+# keeps microseconds, and the two then come back in no set order.
+AFTER_LAST_EVENT_SECONDS = 2e-6
 
 _inbox: contextvars.ContextVar[RunInbox | None] = contextvars.ContextVar(
     "run_inbox", default=None

@@ -15,6 +15,10 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A steering message is stored after the event it follows.** It was stamped one
+  microsecond after that event, which a float can't hold exactly: about one time in twenty,
+  a store that keeps microseconds (ADK's on Postgres) rounded both to the same one and read
+  them back in either order. The step is now two microseconds.
 - **`/health` says whether the session database answers.** ADK's app registers a `/health`
   of its own that answers 200 whatever happens, and it matched first, so the harness's was
   never reached. `create_service` now takes ADK's off. The harness's answers 503
