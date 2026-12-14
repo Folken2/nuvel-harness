@@ -15,6 +15,11 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **`/health` says whether the session database answers.** ADK's app registers a `/health`
+  of its own that answers 200 whatever happens, and it matched first, so the harness's was
+  never reached. `create_service` now takes ADK's off. The harness's answers 503
+  `{"status": "down", "database": "down"}` when the session database doesn't answer
+  `select 1` within `HEALTH_TIMEOUT_SECONDS` (3 s), and logs only the error's type.
 - **A model call that saved files reaches a run's readers once.** ADK's `/run_sse` sends an
   event that has both content and an `artifact_delta` in two halves with the same id, and
   both carried the call's usage and metadata: a reader adding up a run's events counted
