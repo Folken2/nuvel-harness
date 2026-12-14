@@ -168,6 +168,10 @@ puts that data back in.
 
 ## Smaller overlaps
 
+- **Health check.** ADK's app answers `/health` with a fixed 200. The harness takes that route
+  off and adds one that asks the session database (`service.py`,
+  `tests/test_health.py`): a platform's probe on it can tell a broken service from a working
+  one.
 - **Conversation files.** ADK's `LoadArtifactsTool` lists every artifact. The harness's
   `ConversationFilesTool` leaves out files the run made itself and saved copies of cut results,
   and sends the list as its own message rather than in the system instruction, which keeps the
