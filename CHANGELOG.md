@@ -15,6 +15,12 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A model call that saved files reaches a run's readers once.** ADK's `/run_sse` sends an
+  event that has both content and an `artifact_delta` in two halves with the same id, and
+  both carried the call's usage and metadata: a reader adding up a run's events counted
+  every call that masked older results twice, with its cost. The second half now keeps the
+  event's id, author, invocation and actions and drops the model call's fields
+  (`harness.runs.split_events`).
 - **Prompt-cache writes reported in LiteLLM's nested field are counted.** ADK reads a
   cache write only at the top of the usage, so a provider or router that reports it in
   `prompt_tokens_details.cache_write_tokens` had none recorded: the ledger priced writes

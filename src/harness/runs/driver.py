@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Sequence
 
 from .model_streams import closing_model_streams
 from .registry import Run, RunStatus
+from .split_events import SplitEvents
 from .steering import reset_current_inbox, set_current_inbox
 from .usage_frames import reset_frame_sink, set_frame_sink
 
@@ -49,6 +50,8 @@ async def drive_run(
     buffered = ""
     refused = False
     body_sent = False
+    # /run_sse sends some events in two halves; the model call is on the first only.
+    split = SplitEvents()
 
     async def receive() -> dict:
         nonlocal body_sent
@@ -79,7 +82,7 @@ async def drive_run(
         while "\n\n" in buffered:
             frame, buffered = buffered.split("\n\n", 1)
             if frame:
-                run.add_frame(f"{frame}\n\n")
+                run.add_frame(f"{split.frame(frame)}\n\n")
 
     scope = {
         "type": "http",
