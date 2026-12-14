@@ -54,6 +54,12 @@ one fails a test rather than slowing a run unseen.
   result as it is and anything else with `json.dumps`. Lean tool results
   ([context](context.md)) read exactly that writing and leave alone anything that isn't
   it; `tests/test_lean_results.py` sends results through the adapter and reads them back.
+- **/run_sse sends an event with both content and saved files as two.** First the content
+  with its `artifact_delta` cleared, then a copy without content that carries the delta,
+  with the same id. Both kept the model call's usage and metadata, so a reader counted that
+  call twice. The driver drops the model call's fields from the second half
+  (`runs/split_events.py`); `tests/test_split_events.py` drives ADK's own `/run_sse` and
+  checks that ADK still sends two.
 
 ## Retry and repair
 
