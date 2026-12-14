@@ -15,6 +15,10 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A steering message is stored after the event it follows.** It was stamped one
+  microsecond after that event, which a float can't hold exactly: about one time in twenty,
+  a store that keeps microseconds (ADK's on Postgres) rounded both to the same one and read
+  them back in either order. The step is now two microseconds.
 - **A model call that saved files reaches a run's readers once.** ADK's `/run_sse` sends an
   event that has both content and an `artifact_delta` in two halves with the same id, and
   both carried the call's usage and metadata: a reader adding up a run's events counted
