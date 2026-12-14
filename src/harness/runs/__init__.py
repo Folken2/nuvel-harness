@@ -3,6 +3,7 @@
 from .hand_back import HandedBack
 from .loop_guard import LoopSettings
 from .registry import RunRegistry
+from .run_meter import MeterSettings
 from .tasks import TaskBoard, TaskSettings
 
 __all__ = [
@@ -10,6 +11,7 @@ __all__ = [
     "HandedBack",
     "loop_guard",
     "LoopSettings",
+    "MeterSettings",
     "own_messages",
     "run_scope",
     "RunRegistry",

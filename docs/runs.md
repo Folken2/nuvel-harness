@@ -5,7 +5,7 @@ needs more: a run that keeps going when the browser drops, that a second tab can
 a person can stop or send a message to mid-run, and that picks up safely after a restart.
 This package holds those runs, the background tasks an agent hands work to, and the guard
 against a run that keeps repeating itself. A product imports
-`from harness.runs import LoopSettings, RunRegistry, TaskBoard, TaskSettings`, and
+`from harness.runs import LoopSettings, MeterSettings, RunRegistry, TaskBoard, TaskSettings`, and
 `harness.runs.tasks` and `harness.runs.loop_guard` for a few more names.
 
 Most of it reaches a product through `create_service` (see [service](service.md)), which
@@ -112,6 +112,17 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
   refused and `LoopPausePlugin` ends the run paused with reason `loop`.
 - Nothing is kept between callbacks: the count is read from the run's own events, so a
   resume counts the same.
+
+### Run meter (`MeterSettings`, used by `RunMeterPlugin`)
+
+- After each tool step, the model reads one line at the end of its request with what the
+  run has used of its step, time and cost limits, so it can plan to finish within them.
+- The line is in the request only. It goes after the latest tool results and past the
+  request's cache point, so it never changes a cached prefix and is never sent again.
+  A request that ends in the person's message, and the run's last call, get none.
+- `show` picks the limits it names, `from_share` holds it back until one is that share
+  used, and `in_tasks` covers background tasks. The placement and the cache rule are on
+  the [plugins](plugins.md) page.
 
 ## What it costs
 
@@ -264,6 +275,7 @@ guard) and `tests/test_task_board.py` (the board).
 | `TaskSettings` | Which state key marks a task, which parent keys it inherits, its own state. |
 | `HandedBack` | A call a task handed back: its task, tool and arguments. `TaskBoard.take_handed_back(parent, can_raise)` takes the next one, once. |
 | `LoopSettings` | `note_at` and `stop_at` for the loop guard plugins. |
+| `MeterSettings` | What the run meter shows (`show`), from what share used (`from_share`), and whether in tasks (`in_tasks`). |
 | `tasks` | Submodule. Public: `inherited_state`. |
 | `hand_back` | Submodule. Public: `HandedBack`, `HANDED_BACK_REASON` (the reason on the card for a handed-back call). |
 | `tasks.inherited_state` | The parent's state restricted to the inherited keys. |

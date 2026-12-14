@@ -106,6 +106,12 @@ class RunLimits(BasePlugin):
     def budget(self, invocation_id: str) -> RunBudget:
         return self._runs.of(invocation_id, time.monotonic())[0]
 
+    def standing(self, invocation_id: str, state: Any = None) -> tuple[RunBudget, Ceiling]:
+        """What the run has used and the ceiling it runs under (``state`` is the turn's,
+        where its own ceiling may have arrived). Counts on ``time.monotonic``."""
+        limits = self.costs.limits(state) if state is not None else None
+        return self._runs.of(invocation_id, time.monotonic(), limits)
+
     async def before_run_callback(
         self, *, invocation_context: InvocationContext
     ) -> None:
