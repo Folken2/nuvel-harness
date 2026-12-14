@@ -32,7 +32,8 @@ The constraints, each stated in the plugin's source:
 | `ToolLedgerPlugin` | right after `ApprovalPlugin` (a held or denied call is not recorded as run), and before `ToolResultLimitPlugin` |
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
 | `ProgressReminderPlugin` | after every plugin that rewrites or adds to the request's messages (`SteeringPlugin`, `OldResultsPlugin`, `ContextBudgetPlugin`), so it counts what the model will see; before `PrefixWatchPlugin` |
-| `PrefixWatchPlugin` | last among the before-model callbacks, after every plugin that changes the request |
+| `PrefixWatchPlugin` | last among the before-model callbacks, after every plugin that changes the request, except `RunMeterPlugin` |
+| `RunMeterPlugin` | right after `PrefixWatchPlugin`, and after `RunLimits` and every plugin that adds to the request's messages, so the meter is the last message. The watch compares requests without it: the meter lies past the cache point and is never sent again |
 | `ToolResultLimitPlugin` | last: any after-tool callback after it would miss every result it changes |
 
 One order that meets all of them:
@@ -48,18 +49,20 @@ from harness.plugins import (
     PrefixWatchPlugin,
     ProgressReminderPlugin,
     RunLimits,
+    RunMeterPlugin,
     SteeringPlugin,
     ToolResultLimitPlugin,
     TurnLogPlugin,
 )
 from harness.context import ReminderSettings
-from harness.runs import LoopSettings, loop_guard
+from harness.runs import LoopSettings, MeterSettings, loop_guard
 
 
 def plugins(approval: ApprovalPlugin) -> list:
     loop = LoopSettings(note_at=3, stop_at=5)
+    limits = RunLimits(max_seconds=600, max_cost_usd=2.0, max_steps=60, last_call_tokens=400)
     return [
-        RunLimits(max_seconds=600, max_cost_usd=2.0, max_steps=60, last_call_tokens=400),
+        limits,
         LoopPausePlugin(loop),
         SteeringPlugin(),
         PlanFieldPlugin(),
@@ -71,6 +74,7 @@ def plugins(approval: ApprovalPlugin) -> list:
         TurnLogPlugin(),
         ProgressReminderPlugin(ReminderSettings(speaking_tools=frozenset({"ask_person"}))),
         PrefixWatchPlugin(),
+        RunMeterPlugin(limits, MeterSettings()),
         ToolResultLimitPlugin(max_chars=80_000, reader="read_document"),
     ]
 ```
@@ -222,6 +226,35 @@ run), which `KeyedLiteLLMClient` spends from; past the ceiling, no retries (see
 `after_model_callback`, `after_tool_callback`, `after_run_callback`. Returns a value: from
 `before_model_callback`, the paused response.
 
+### `RunMeterPlugin(limits, settings=MeterSettings(), clock=time.monotonic)`
+
+Shows the model what its run has used of the limits `limits` (the app's `RunLimits`)
+enforces, so it can plan to finish within them instead of finding out at the pause. It adds one line at the
+end of the request, "Run meter (from the system, not the person): steps 12 of 60 (each
+model call and tool call is one); time 4m 05s of 10m 00s; cost $0.42 of $2.00. Plan your
+work to finish within these limits." It counts what `RunLimits` counts, under the turn's own ceiling when one
+arrived in its state.
+
+The line changes at every call, so it is placed where it never costs a cached prefix:
+
+- **Last, in the request only.** The session never holds it, and the next request doesn't
+  send it again, so no message before it ever changes.
+- **Only after tool results**, or after user messages that follow them. The model client
+  then puts the moving cache point on the last tool result, ahead of the meter
+  (`context/cache_points.py`), and ADK's Gemini cache leaves the last batch of user
+  messages uncached. The meter is read at full price on its call and is never written to
+  the cache. A request that ends in the person's message gets no meter, because there the cache
+  point would sit on it.
+- **Not on the run's last call** (tools turned off by `RunLimits`), and not in a
+  background task's run when `in_tasks=False`.
+
+`tests/test_run_meter.py` writes each request in a provider's format through LiteLLM and
+checks the point is on the last tool result and the next request sends the same bytes up
+to it. Settings: `show` (which of `"steps"`, `"cost"` and `"time"`; leave cost out when
+your `RunCosts` prices nothing), `from_share` (show it only once a limit is that share
+used). A limit with no finite bound is left out. Callback: `before_model_callback`.
+Returns nothing. See [runs](runs.md).
+
 ### `RunCosts(limits_key=None, pricing_key=None, cost_of_call=..., cost_of_tool=...)`
 
 How `RunLimits` prices a run. `limits_key` and `pricing_key` are the state keys where a
@@ -295,6 +328,9 @@ Most plugins add no model call, no network and no storage. The exceptions:
 - `ProgressReminderPlugin`: one short message in the request per silent stretch; it reads
   the request's messages at each model call.
 - `SteeringPlugin`: one session event per message the person sent to the running turn.
+- `RunMeterPlugin`: one line of about 30 to 50 tokens at the end of each request after a
+  tool step, read at full price and never cached; nothing cached is lost (the benchmark:
+  +0.3% billed input tokens, the same cache reads and breaks).
 - In memory: `PrefixWatchPlugin` up to 512 sessions of digests, `TurnTimingPlugin` up to 256
   turns, `RunLimits`, `TurnLogPlugin` and `McpAppPagesPlugin` a small entry per open run or
   call, dropped when it ends. `BadRepliesPlugin` and `PlanFieldPlugin` keep one entry per
@@ -346,7 +382,8 @@ start reader ([ledger](ledger.md)). The order snippet above shows a realistic se
 | `PlanFieldPlugin` | Lets the agent's tool calls carry the plan ([tools](tools.md)). |
 | `PrefixWatchPlugin` | Logs where each call's prompt first differs from the last one's. |
 | `RunCosts` | How `RunLimits` prices calls and finds a turn's ceiling. |
-| `RunLimits` | Pauses a run at its step, cost or time ceiling, after one last summing-up call. |
+| `RunLimits` | Pauses a run at its step, cost or time ceiling, after one last summing-up call. `standing(run_id, state)` returns what the run has used and its ceiling. |
+| `RunMeterPlugin` | Shows the model what its run has used of its limits, past the cache point. |
 | `SteeringPlugin` | Adds the person's mid-run messages before each model call ([runs](runs.md)). |
 | `ToolLedgerPlugin` | Records each tool call that runs in the usage ledger ([ledger](ledger.md)). |
 | `ToolResultLimitPlugin` | Compacts and cuts oversized tool results, keeping the whole as a file ([context](context.md)). |

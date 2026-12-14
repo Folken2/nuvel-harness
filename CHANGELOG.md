@@ -24,6 +24,13 @@ figures below are from it, before and after.
 
 ### Added
 
+- **The model can see its run's limits.** `RunMeterPlugin` adds one line after each tool
+  step with the steps, time and cost the run has used of the limits `RunLimits` enforces,
+  so the model can plan to finish within them rather than be paused. The line is last in the
+  request, past its cache point, and never sent again, so no cached prefix is lost: the
+  benchmark bills 0.3% more input tokens, with the same cache reads and cache breaks.
+  `MeterSettings` (in `harness.runs`) picks what it shows. `RunLimits.standing(run_id,
+  state)` returns a run's usage and ceiling.
 - **The prompt cache holds across steps that change the end of a request.** A request
   that ends in messages after its last tool result (a picture or file attached for one
   step, a note) has its moving cache point on that tool result, so the next request reads

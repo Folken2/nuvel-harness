@@ -119,6 +119,14 @@ from harness.plugins import (  # noqa: E402
     UnavailableToolsPlugin,
 )
 from harness.runs import LoopSettings, loop_guard  # noqa: E402
+
+try:  # A commit from before the run meter, measured with --against, runs without it.
+    from harness.plugins import RunMeterPlugin  # noqa: E402
+    from harness.runs import MeterSettings  # noqa: E402
+    from harness.runs.run_meter import LEAD as METER_LEAD  # noqa: E402
+except ImportError:
+    RunMeterPlugin = None  # type: ignore[assignment,misc]
+    METER_LEAD = None  # type: ignore[assignment]
 from harness.tools import DescribedTool, ask_tools, plan_tools  # noqa: E402
 from harness.tools.gateway import ToolGateway  # noqa: E402
 from harness.tools.user_tools import McpLimits, McpToolsetCache, UnavailableTools  # noqa: E402
@@ -613,8 +621,9 @@ def with_harness() -> App:
         api_key_for=lambda state: "",
         settings_of=lambda state: ApprovalSettings(),
     )
+    limits = RunLimits(max_seconds=3_600, max_cost_usd=50, max_steps=200)
     plugins = [
-        RunLimits(max_seconds=3_600, max_cost_usd=50, max_steps=200),
+        limits,
         LoopPausePlugin(loops),
         ContextBudgetPlugin(lambda state: 200_000, WindowSettings(fraction=0.5, ceiling=200_000, floor=32_000)),
         OldResultsPlugin(MASKING, reader=READER, fallback_threshold=COMPACTION.token_threshold),
@@ -633,6 +642,11 @@ def with_harness() -> App:
         PrefixWatchPlugin(),
         ToolResultLimitPlugin(RESULT_LIMIT_CHARS, reader=READER),
     ]
+    if RunMeterPlugin is not None:
+        # Steps only: the time a run took differs from machine to machine, and the sizes
+        # measured here must not. The scripted run prices nothing, so no cost either.
+        # Right after PrefixWatchPlugin, ahead of ToolResultLimitPlugin.
+        plugins.insert(len(plugins) - 1, RunMeterPlugin(limits, MeterSettings(show=frozenset({"steps"}))))
     return App(
         name="bench",
         root_agent=agent,
@@ -904,6 +918,10 @@ def counted(requests: list[LlmRequest], lean: Optional[Lean] = None) -> Tokens:
         segments = sent.segments
         sizes = [_tokens(segment) for segment in segments]
         kept = 0
+        # The run meter is last in a request and past its cache point, never sent again:
+        # nothing cached is lost when the next request leaves it out.
+        if previous and METER_LEAD is not None and METER_LEAD in previous[-1]:
+            previous = previous[:-1]
         for old, new in zip(previous, segments):
             if old != new:
                 break
