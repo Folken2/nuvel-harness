@@ -193,14 +193,48 @@ from [plugins](plugins.md) to finish their job; each section names it.
   `ConsultHooks.advisor_of(state)` each step and lists nothing on `None`.
 - **Built on ADK's `ModelConsultTool`**, which keeps the per-turn (`max_uses`) and
   per-conversation (`session_max_uses`) budgets and never raises into the loop. The
-  harness adds the route around the call, the metering, and its own wording: consult
-  rarely, on hard steps.
+  harness adds the route around the call, the metering, and its own wording: concrete
+  moments to consult (a deliverable, figures in the reply, a plan of more than three
+  steps, two failed attempts, the person asking), not the model's own sense of doubt.
 - **Every call is metered.** The call runs inside `meter(...).alone()` and
   `recorded()`, and an answered consultation's result is merged with what `Settle`
   returns (its cost, under your keys). An unreachable route returns an error result
   telling the model to go on without it. `usage_metadata(result)` turns a result's
   `usage` into ADK's usage shape, or `None` when there is none.
 - More on why the harness wraps ADK's advisor: [adk](adk.md).
+
+### Advisor checkpoints (`CheckpointPlugin`, `harness.checkpoints`)
+
+A small model rarely decides it needs help, so on a heavy turn the harness consults the
+advisor itself, at two points, and the agent still does the work:
+
+- **Plan**, after the tool step that makes the turn heavy (usually the inputs just read):
+  the advisor is asked `plan_brief` with that result as context, and its guidance is added
+  to the result under `CHECKPOINT_KEY` with an instruction to follow it.
+- **Review**, before a deliverable is handed over: the first call on the turn to a tool in
+  `deliverables` is held and doesn't run. The advisor checks its arguments against
+  `review_checklist`, and the review is the call's result (`status: "held_for_review"`).
+  The agent fixes the deliverable and calls again; that call runs.
+- **Review**, when there was no deliverable, of the answer: the reply that would end the
+  turn gets a note with the review, and the loop goes on, so the agent writes the
+  corrections or says in a line that the answer was checked. On a streamed turn the person
+  has seen the answer by then, and the note tells the agent so.
+- **Heavy is the host's call.** `is_heavy(turn)` gets a `TurnSoFar`: the turn's tool calls
+  (`ToolStep(name, args)`, the one being handled included), the person's message and the
+  session's state. It is rebuilt from the session's events at each check.
+- **The same consultation as the tool's.** Each goes through the turn's `AdvisorToolset`
+  tool, so the per-turn and per-conversation budgets, the route, the timeout and the
+  metering hold. It is made under the call id `<trigger>:<point>`, the trigger being the
+  tool call (or the run, for an answer's review), so a replay after a restart is metered
+  under the same id. Given `RunLimits`, its cost counts towards the run's ceiling.
+- **No advisor, no budget left, unreachable or failed:** nothing is added and the turn goes
+  on as it would have. Each point is tried once per run; what a run has passed is read
+  from its events, so a resumed run doesn't consult again.
+- **A light turn** (the predicate false) gets no call, no change to its request and no
+  extra step.
+
+`plan` plus `review` is two consultations, which fits a per-turn budget of two; a
+consultation the agent asks for itself comes out of the same budget.
 
 ### Described tools (`DescribedTool`)
 
@@ -239,6 +273,10 @@ from [plugins](plugins.md) to finish their job; each section names it.
 - **Advisor:** one advisor model call per consultation, with up to `max_context_chars`
   of the conversation and `max_output_tokens` out, capped by `max_uses` per turn and
   `session_max_uses` per conversation. Recorded through your `meter` hook.
+- **Advisor checkpoints:** on a heavy turn, up to one advisor call at the plan and one at
+  the review, each with the conversation plus up to `context_chars` of material, within
+  the same budgets. A held deliverable costs the agent one more step to call it again; an
+  answer's review, one more step to write the corrections. Nothing on a light turn.
 - **`DescribedTool`:** nothing at run time; the schema is rewritten when declared.
 
 ## Configure it
@@ -426,6 +464,34 @@ settings = ConsultSettings(max_uses=2, session_max_uses=5, max_output_tokens=2_0
 advisor_tools = AdvisorToolset(settings, hooks)  # hooks: your ConsultHooks
 ```
 
+### `CheckpointSettings` and `CheckpointPlugin`
+
+- `CheckpointSettings(review_checklist, points={PLAN, REVIEW}, deliverables=frozenset(),
+  plan_brief=PLAN_BRIEF, context_chars=20_000)`: what the advisor checks a deliverable or
+  an answer against, which points run, the tools that hand a deliverable over, what it is
+  asked at the plan, and how much material it is passed besides the conversation.
+- `CheckpointPlugin(advisor, settings, is_heavy, limits=None)`: the turn's
+  `AdvisorToolset`, the settings, the predicate, and `RunLimits` to count each
+  consultation's cost. Leave the plugin out to turn checkpoints off. It goes after
+  `BadRepliesPlugin` (which answers the review's note) and `LoopGuardPlugin`, and before
+  `ApprovalPlugin` and `ToolResultLimitPlugin` ([plugins](plugins.md)).
+
+```python
+from harness.checkpoints import CheckpointSettings, TurnSoFar
+from harness.plugins import CheckpointPlugin
+
+def is_heavy(turn: TurnSoFar) -> bool:
+    return len(turn.steps) >= 6 or any(step.name == "read_file" for step in turn.steps)
+
+checkpoints = CheckpointPlugin(
+    advisor_tools,
+    CheckpointSettings(review_checklist="- every figure comes from code output",
+                       deliverables=frozenset({"make_deck"})),
+    is_heavy,
+    limits=limits,
+)
+```
+
 ## Test code that uses it
 
 Nothing here needs a network or a real model in a test.
@@ -457,8 +523,10 @@ Nothing here needs a network or a real model in a test.
 
 The harness's own tests of these: `tests/test_tool_gateway.py`,
 `tests/test_plugin_skill_toolset.py`, `tests/test_plugin_connectors.py`,
-`tests/test_task_tools.py` and `tests/test_advisor.py`. The advisor's test stands in for
-ADK's `ModelConsultTool.run_async`, so its budgets are ADK's to test.
+`tests/test_task_tools.py`, `tests/test_advisor.py` and `tests/test_checkpoints.py`. The
+advisor's test stands in for ADK's `ModelConsultTool.run_async`, so its budgets are ADK's to
+test; the checkpoints' test runs a whole ADK loop with a fake `LiteLLMClient` as the
+advisor, so ADK's budgets are the real ones there.
 
 ## Reference
 
@@ -489,6 +557,16 @@ ADK's `ModelConsultTool.run_async`, so its budgets are ADK's to test.
 | `mcp_apps` | `PageLimits`. |
 | `skills` | `PluginSkillToolset`, `CommandRef`. |
 | `plugin_connectors` | `PluginConnectorToolset`, `ConnectorCheck`, `PluginStatus`. |
+
+`harness.checkpoints`:
+
+| Name | What it is |
+| --- | --- |
+| `Checkpoint` | `PLAN` or `REVIEW`. |
+| `CheckpointSettings` | Which points run, the review checklist, the deliverable tools, the plan brief. |
+| `TurnSoFar`, `ToolStep` | The turn as `is_heavy` reads it: its tool calls, the message, the state. |
+| `IsHeavy` | Type of the host's predicate, `Callable[[TurnSoFar], bool]`. |
+| `CHECKPOINT_KEY` | The key a checkpoint's guidance is under in a tool result. |
 
 Subpackages:
 

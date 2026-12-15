@@ -75,7 +75,8 @@ class _Call:
 
 class BadRepliesPlugin(BasePlugin):
     """``notes`` are further kinds of note this plugin answers, by kind: another plugin
-    adds the note call to a reply, and the text it stands for is given here."""
+    adds the note call to a reply, and the text it stands for is given here. A note
+    written for its one reply carries its text in the call, and is answered with it."""
 
     def __init__(self, notes: Optional[Mapping[str, str]] = None) -> None:
         super().__init__(name="bad_replies")
@@ -145,6 +146,9 @@ class BadRepliesPlugin(BasePlugin):
         self, *, tool: BaseTool, tool_args: dict[str, Any], tool_context: ToolContext
     ) -> Optional[dict[str, Any]]:
         if tool.name == agent_note.NOTE_CALL:
+            written = agent_note.written_note(tool_args)
+            if written is not None:
+                return agent_note.note_result(written)
             return agent_note.note_result(self._notes.get(str(tool_args.get("kind")), empty_reply.NOTE))
         if tool_context.function_call_id in (tool_context.state.get(run_state.CUT_CALLS) or []):
             return cut_reply.refusal(tool.name)

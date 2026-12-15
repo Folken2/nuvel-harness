@@ -15,7 +15,7 @@ name (``runs/task_progress.py``).
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from google.adk.models import LlmResponse
 from google.genai import types
@@ -25,15 +25,25 @@ __all__ = ["add_note"]
 NOTE_CALL = "agent_note"
 
 
-def add_note(response: LlmResponse, kind: str) -> None:
-    """In place: the reply keeps what it has, followed by the note call for ``kind``."""
+def add_note(response: LlmResponse, kind: str, text: Optional[str] = None) -> None:
+    """In place: the reply keeps what it has, followed by the note call for ``kind``.
+
+    ``text`` is the note itself, for a note written for this one reply; without it the
+    note is the fixed one its kind stands for."""
     parts = list(response.content.parts or []) if response.content else []
-    call = types.FunctionCall(id=f"call-{uuid.uuid4().hex}", name=NOTE_CALL, args={"kind": kind})
+    args: dict[str, Any] = {"kind": kind} if text is None else {"kind": kind, "note": text}
+    call = types.FunctionCall(id=f"call-{uuid.uuid4().hex}", name=NOTE_CALL, args=args)
     response.content = types.Content(role="model", parts=[*parts, types.Part(function_call=call)])
 
 
 def note_result(note: str) -> dict[str, Any]:
     return {"note": note}
+
+
+def written_note(args: dict[str, Any]) -> Optional[str]:
+    """The text a note call carries itself, if it was written for its reply."""
+    note = args.get("note")
+    return note if isinstance(note, str) and note else None
 
 
 def as_sent(contents: list[types.Content]) -> list[types.Content]:

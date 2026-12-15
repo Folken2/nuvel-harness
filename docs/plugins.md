@@ -13,7 +13,7 @@ returns a value: that value replaces what would run next (the model call, the to
 response or the result), and plugins later in the list never see that callback. So:
 
 - **Plugins that may return a value:** `ApprovalPlugin`, `BadRepliesPlugin`,
-  `CacheUsagePlugin`, `HandBackPlugin`, `LoopGuardPlugin`, `LoopPausePlugin`, `RunLimits`,
+  `CacheUsagePlugin`, `CheckpointPlugin`, `HandBackPlugin`, `LoopGuardPlugin`, `LoopPausePlugin`, `RunLimits`,
   `ToolResultLimitPlugin`, and the tool gateway's plugin (`ToolGateway.plugin()`, see
   [tools](tools.md)).
 - **Every other plugin returns nothing** from every callback and changes things in place, so
@@ -28,6 +28,7 @@ The constraints, each stated in the plugin's source:
 | `HandBackPlugin` | after `SteeringPlugin` (the task's report goes into the history before the call it handed back) and after `RunLimits` |
 | `BadRepliesPlugin` | right after `PlanFieldPlugin`; before `ApprovalPlugin`; before the ledger, cache-usage and log plugins, so they see the repaired reply |
 | `LoopGuardPlugin` | after `BadRepliesPlugin`, and before `ApprovalPlugin` (a call that won't run is never put to the person) |
+| `CheckpointPlugin` | after `BadRepliesPlugin` (it answers the review's note) and `LoopGuardPlugin`; before `ApprovalPlugin` (a held deliverable is never put to the person or recorded as run) and `ToolResultLimitPlugin` |
 | tool gateway plugin | before `ApprovalPlugin`; after `PlanFieldPlugin` (a `call_tool` answer keeps only its `name` and `arguments`, so the plan is lifted first) and before `LoopGuardPlugin` and `BadRepliesPlugin`, which read a call by its tool's name |
 | `ToolLedgerPlugin` | right after `ApprovalPlugin` (a held or denied call is not recorded as run), and before `ToolResultLimitPlugin` |
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
@@ -68,6 +69,7 @@ def plugins(approval: ApprovalPlugin) -> list:
         PlanFieldPlugin(),
         BadRepliesPlugin(notes={loop_guard.KIND: loop_guard.NOTE}),
         LoopGuardPlugin(loop, ask_tool="ask_person"),
+        # CheckpointPlugin goes here when the product turns checkpoints on (tools.md).
         approval,
         # LedgerPlugin and ToolLedgerPlugin go here (ledger.md), ToolLedgerPlugin first.
         CacheUsagePlugin(),
@@ -93,7 +95,8 @@ gate's answer in place of a call it holds or denies. See [approval](approval.md)
 Repairs tool-call arguments the schema settles, holds every call of a reply cut at the
 output limit, and sends one note per run for an empty reply or a dropped cut call. `notes`
 maps further note kinds to their text, for a product plugin that adds its own note
-(`agent_note.add_note`). `LoopGuardPlugin` is one: pass
+(`agent_note.add_note`); a note written for one reply carries its text in the call and is
+answered with it (`CheckpointPlugin`'s review). `LoopGuardPlugin` is one: pass
 `notes={loop_guard.KIND: loop_guard.NOTE}` with it, or its note call is answered with the
 empty-reply note. Callbacks: `before_model_callback` (rewrites the request so the
 provider never sees a note call), `after_model_callback` (in place), `before_tool_callback`,
@@ -109,6 +112,17 @@ object, which doesn't survive event serialization) into the response's `custom_m
 under `<namespace>_cache_write_tokens`, so it is saved with the event. Callback:
 `after_model_callback`. Returns a value: yes, the response, whenever there is a write count
 to copy; so it ends that callback's chain and goes after the plugins that read the response.
+
+### `CheckpointPlugin(advisor, settings, is_heavy, limits=None)`
+
+Consults the advisor at the plan and the review of a heavy turn, through the turn's
+`AdvisorToolset` and within its budgets. See [tools](tools.md). Callbacks:
+`after_tool_callback` (adds the plan's guidance to a result, in place),
+`before_tool_callback` (holds a deliverable's first call for the review),
+`after_model_callback` (adds the review's note to an answer, in place),
+`after_run_callback`. Returns a value: from `before_tool_callback` only, the held call's
+review. What a run has passed it reads from the run's events; in memory, the points
+started in each open run, dropped when it ends.
 
 ### `ContextBudgetPlugin(window_of_turn, settings)`
 
@@ -317,6 +331,9 @@ Most plugins add no model call, no network and no storage. The exceptions:
   dropped cut call.
 - `RunLimits`: one last model call, capped at `last_call_tokens`, when a run reaches its
   ceiling and `last_call_tokens > 0`.
+- `CheckpointPlugin`: on a heavy turn only, up to two advisor calls (plan and review) and
+  one extra model step after a review; it reads the run's events at each tool call and
+  each reply that ends the turn.
 - `LoopGuardPlugin`: one extra model step when a note is sent; it reads the run's events at
   each reply and each tool call.
 - `OldResultsPlugin`, `ToolResultLimitPlugin`: one conversation file saved per masked or cut
@@ -372,6 +389,7 @@ start reader ([ledger](ledger.md)). The order snippet above shows a realistic se
 | `ApprovalPlugin` | Asks the person before a tool with effects runs ([approval](approval.md)). |
 | `BadRepliesPlugin` | Repairs arguments, holds a cut reply's calls, notes an empty reply ([replies](replies.md)). |
 | `CacheUsagePlugin` | Copies the prompt-cache write count onto the response's metadata. |
+| `CheckpointPlugin` | Consults the advisor at the plan and the review of a heavy turn ([tools](tools.md)). |
 | `ContextBudgetPlugin` | Sets each run's compaction threshold from its model's window ([context](context.md)). |
 | `HandBackPlugin` | Makes a call a background task handed back, so the person is asked about it ([runs](runs.md)). |
 | `LedgerPlugin` | Records each model call of a run in the usage ledger ([ledger](ledger.md)). |

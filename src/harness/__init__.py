@@ -5,6 +5,7 @@ __all__ = [
     "approval",
     "auth",
     "billing",
+    "checkpoints",
     "clients",
     "context",
     "engine_limits",

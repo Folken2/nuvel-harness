@@ -43,7 +43,7 @@ in [adk.md](adk.md).
 | [ledger.md](ledger.md) | `harness.ledger`, `harness.billing` | Pricing and recording every model, tool and compaction call |
 | [traces.md](traces.md) | `harness.traces` | What each run did, step by step, with its versions, as OpenTelemetry |
 | [approval.md](approval.md) | `harness.approval` | Asking the person before a tool with effects runs (changing) |
-| [tools.md](tools.md) | `harness.tools` | The tools and toolsets the agent calls |
+| [tools.md](tools.md) | `harness.tools`, `harness.checkpoints` | The tools and toolsets the agent calls, and the advisor's checkpoints |
 | [plugins.md](plugins.md) | `harness.plugins` | Every plugin, what it hooks and where order matters |
 | [files.md](files.md) | `harness.files` | A conversation's files and their layout |
 | [library.md](library.md) | `harness.library` | Reading plugin archives, repositories and marketplaces |
