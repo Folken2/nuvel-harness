@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nuvel-harness: what a long turn costs, merge by merge</title>
+<!-- The page benchmarks/history.py fills in: it replaces the DATA mark below. -->
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f7f7f6; --surface: #ffffff; --line: #e4e4e2; --grid: #ededeb;
+    --text: #191919; --muted: #666666;
+    --series-1: #257de0; --series-2: #f47230;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #111111; --surface: #191919; --line: #2e2e2e; --grid: #262626;
+      --text: #efefef; --muted: #9c9c9c;
+      --series-1: #338ced; --series-2: #e76624;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 36px 0 10px; }
+  p { margin: 0; color: var(--muted); max-width: 76ch; }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .legend { display: flex; gap: 18px; margin: 20px 0 12px; color: var(--muted); font-size: 13px; }
+  .key { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 8px; position: relative; }
+  .card h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 0; }
+  .now { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .moved { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+  svg { display: block; width: 100%; height: auto; margin-top: 6px; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+         padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12); max-width: 280px; z-index: 2; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .tip .what { color: var(--muted); margin-bottom: 4px; }
+  .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; white-space: normal; min-width: 96px; vertical-align: bottom; }
+  th:nth-child(-n+2), td:nth-child(-n+2), th:last-child, td:last-child { text-align: left; }
+  td:last-child { white-space: normal; min-width: 240px; }
+  tr:last-child td { border-bottom: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>What a long turn costs, merge by merge</h1>
+  <p id="lede"></p>
+  <div class="legend" id="legend"></div>
+  <div class="grid" id="charts"></div>
+  <h2>The figures</h2>
+  <div class="scroll"><table id="table"></table></div>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const NS = "http://www.w3.org/2000/svg";
+const COLORS = ["var(--series-1)", "var(--series-2)"];
+const el = (tag, attrs = {}, text) => {
+  const node = tag === "svg" || attrs.svg ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) if (key !== "svg") node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const s = (tag, attrs, text) => el(tag, { ...attrs, svg: 1 }, text);
+const number = (value) => value == null ? "–" : value.toLocaleString("en-US", { maximumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+const short = (value) => Math.abs(value) >= 1e6 ? (value / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M"
+  : Math.abs(value) >= 1e3 ? (value / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : number(value);
+// A date stays on one line: its hyphens are the non-breaking kind.
+const day = (date) => date.replaceAll("-", "\u2011");
+const moved = (first, last) => first && last != null && first !== last ? ((last - first) / first * 100).toFixed(1).replace(/^(?!-)/, "+") + "%" : "";
+
+function ticks(low, high) {
+  const span = high - low || Math.abs(high) || 1;
+  const rough = span / 3, power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((m) => m >= rough);
+  const from = Math.floor((low - span * 0.08) / step) * step, to = Math.ceil((high + span * 0.08) / step) * step;
+  const out = [];
+  for (let value = Math.max(from, 0); value <= to + step / 2; value += step) out.push(+value.toPrecision(12));
+  return out;
+}
+
+function chart(figure) {
+  const commits = DATA.commits;
+  const names = DATA.once.includes(figure) ? DATA.assemblies.slice(0, 1) : DATA.assemblies;
+  const series = names.map((name) => ({ name, color: COLORS[DATA.assemblies.indexOf(name)], values: commits.map((c) => c.figures[name]?.[figure] ?? null) }));
+  const all = series.flatMap((one) => one.values).filter((value) => value != null);
+  const card = el("div", { class: "card" });
+  card.append(el("h3", {}, DATA.labels[figure]));
+  const first = series[0].values.find((value) => value != null), last = series[0].values.at(-1);
+  const now = el("div", { class: "now" }, number(last));
+  now.append(el("span", { class: "moved" }, moved(first, last) ? moved(first, last) + " since " + commits[0].date : "unchanged"));
+  card.append(now);
+  if (!all.length) return card;
+
+  const W = 520, H = 190, left = 44, right = 14, top = 10, bottom = 24;
+  const marks = ticks(Math.min(...all), Math.max(...all));
+  const low = marks[0], high = marks.at(-1);
+  const x = (index) => left + (commits.length === 1 ? 0.5 : index / (commits.length - 1)) * (W - left - right);
+  const y = (value) => top + (1 - (value - low) / (high - low || 1)) * (H - top - bottom);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": DATA.labels[figure] + ", by commit. The table below has every value." });
+  for (const mark of marks) {
+    svg.append(s("line", { x1: left, x2: W - right, y1: y(mark), y2: y(mark), stroke: "var(--grid)" }));
+    svg.append(s("text", { x: left - 8, y: y(mark) + 4, "text-anchor": "end" }, short(mark)));
+  }
+  svg.append(s("text", { x: left, y: H - 6 }, commits[0].date));
+  if (commits.length > 1) svg.append(s("text", { x: W - right, y: H - 6, "text-anchor": "end" }, commits.at(-1).date));
+  for (const one of series) {
+    const points = one.values.map((value, index) => value == null ? null : [x(index), y(value)]).filter(Boolean);
+    svg.append(s("polyline", { points: points.map((p) => p.join(",")).join(" "), fill: "none", stroke: one.color, "stroke-width": 2, "stroke-linejoin": "round" }));
+    for (const [px, py] of points) svg.append(s("circle", { cx: px, cy: py, r: 3, fill: one.color, stroke: "var(--surface)", "stroke-width": 1.5 }));
+  }
+  const hair = s("line", { y1: top, y2: H - bottom, stroke: "var(--muted)", "stroke-dasharray": "3 3", visibility: "hidden" });
+  const hit = s("rect", { x: left, y: top, width: W - left - right, height: H - top - bottom, fill: "transparent", tabindex: 0 });
+  svg.append(hair, hit);
+  const tip = el("div", { class: "tip", hidden: "" });
+  card.append(svg, tip);
+
+  const show = (index) => {
+    const commit = commits[index];
+    hair.setAttribute("x1", x(index)); hair.setAttribute("x2", x(index)); hair.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", { class: "what" }, `${commit.sha.slice(0, 7)} · ${commit.date} · ${commit.title}`));
+    for (const one of series) {
+      const row = el("div");
+      const key = el("span", { class: "key" }); key.style.borderColor = one.color;
+      row.append(key, el("b", {}, number(one.values[index])), document.createTextNode(series.length > 1 ? "  " + one.name : ""));
+      tip.append(row);
+    }
+    tip.hidden = false;
+    const box = svg.getBoundingClientRect(), own = card.getBoundingClientRect();
+    const at = box.left - own.left + x(index) / W * box.width;
+    tip.style.top = (box.top - own.top + 4) + "px";
+    tip.style.left = at > own.width / 2 ? "" : (at + 12) + "px";
+    tip.style.right = at > own.width / 2 ? (own.width - at + 12) + "px" : "";
+  };
+  const hide = () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); };
+  let held = commits.length - 1;
+  hit.addEventListener("pointermove", (event) => {
+    const box = svg.getBoundingClientRect();
+    const at = (event.clientX - box.left) / box.width * W;
+    held = Math.max(0, Math.min(commits.length - 1, Math.round((at - left) / (W - left - right) * (commits.length - 1))));
+    show(held);
+  });
+  hit.addEventListener("pointerleave", hide);
+  hit.addEventListener("focus", () => show(held));
+  hit.addEventListener("blur", hide);
+  hit.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    held = Math.max(0, Math.min(commits.length - 1, held + (event.key === "ArrowLeft" ? -1 : 1)));
+    show(held);
+  });
+  return card;
+}
+
+function table() {
+  const names = DATA.assemblies, target = document.getElementById("table");
+  const head = el("tr");
+  for (const title of ["Commit", "Date", ...DATA.figures.flatMap((figure) => (DATA.once.includes(figure) ? names.slice(0, 1) : names).map((name) =>
+    DATA.labels[figure] + (DATA.once.includes(figure) || names.length === 1 ? "" : ` (${name})`))), "Change"]) head.append(el("th", {}, title));
+  target.append(head);
+  for (const commit of [...DATA.commits].reverse()) {
+    const row = el("tr");
+    row.append(el("td", {}, commit.sha.slice(0, 7)), el("td", {}, commit.date));
+    for (const figure of DATA.figures) for (const name of DATA.once.includes(figure) ? names.slice(0, 1) : names)
+      row.append(el("td", {}, number(commit.figures[name]?.[figure])));
+    row.append(el("td", {}, commit.title));
+    target.append(row);
+  }
+}
+
+if (DATA) {
+  const commits = DATA.commits;
+  document.getElementById("lede").textContent =
+    `One scripted conversation of sixty model steps, run on each of the last ${commits.length} commits on main ` +
+    `(${day(commits[0].date)} to ${day(commits.at(-1).date)}). Sizes are the same on every machine. Times are one machine's, ` +
+    `every commit measured in the same run, so they compare with each other and not with another page. Less is better throughout.`;
+  if (DATA.assemblies.length > 1) for (const [index, name] of DATA.assemblies.entries()) {
+    const item = el("span"), key = el("span", { class: "key" });
+    key.style.borderColor = COLORS[index];
+    item.append(key, document.createTextNode(name));
+    document.getElementById("legend").append(item);
+  }
+  for (const figure of DATA.figures) document.getElementById("charts").append(chart(figure));
+  table();
+}
+</script>
+</body>
+</html>

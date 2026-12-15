@@ -98,6 +98,18 @@ same on every machine, so the check fails when one is past half a percent from t
 baseline, either way. Times can only be compared on one machine: `--against` measures the
 other commit there too, turn about with yours.
 
+`benchmarks/history.py` shows how those figures moved over the last merges:
+
+```bash
+.venv/bin/python benchmarks/history.py --last 20 --html history.html
+```
+
+It runs the benchmark on each of the last commits on `main`, all in one run on one machine,
+so the times compare along the line as well as the sizes. It prints a table, and with
+`--html` writes one page of charts with the table under them. CI does this on every merge to
+`main` and keeps the page as the run's `benchmark-history` artifact, with the table in the
+run's summary.
+
 ## Design rules
 
 The test suite enforces the first three:
