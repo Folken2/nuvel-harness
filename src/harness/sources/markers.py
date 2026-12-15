@@ -7,23 +7,73 @@ text (``[n](...)``) or a reference definition at a line's start (``[n]: ...``).
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[^\n]*$", re.MULTILINE | re.DOTALL)
-_INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1", re.DOTALL)
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
+_TICKS = re.compile(r"`+")
 _MARKER = re.compile(r"(?<![\\!\w])\[(\d{1,4})\](?!\()")
 _DEFINITION = re.compile(r"^ {0,3}\[\d{1,4}\]:", re.MULTILINE)
 
 
-def _blank(match: re.Match[str]) -> str:
-    return " " * len(match.group(0))
+def _closes(line: str, fence: str) -> bool:
+    stripped = line.lstrip(" ")
+    if len(line) - len(stripped) > 3 or not stripped.startswith(fence):
+        return False
+    return stripped.rstrip().strip(fence[0]) == ""
+
+
+def _without_fences(text: str) -> str:
+    """Fenced blocks blanked line by line; one never closed runs to the end."""
+    lines = text.split("\n")
+    fence = ""
+    for index, line in enumerate(lines):
+        if fence:
+            if _closes(line, fence):
+                fence = ""
+            lines[index] = " " * len(line)
+            continue
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            fence = opening.group(1)
+            lines[index] = " " * len(line)
+    return "\n".join(lines)
+
+
+def _without_code_spans(text: str) -> str:
+    """Code spans blanked: a run of backticks closes at the next run of the same length.
+    Each run is looked up once, so the scan stays linear in the runs."""
+    runs = [(match.start(), match.end()) for match in _TICKS.finditer(text)]
+    by_length: dict[int, list[int]] = {}
+    for position, (start, end) in enumerate(runs):
+        by_length.setdefault(end - start, []).append(position)
+    spans: list[tuple[int, int]] = []
+    position = 0
+    while position < len(runs):
+        start, end = runs[position]
+        same = by_length[end - start]
+        after = bisect_right(same, position)
+        if after == len(same):
+            position += 1
+            continue
+        closing = same[after]
+        spans.append((start, runs[closing][1]))
+        position = closing + 1
+    if not spans:
+        return text
+    pieces = []
+    last = 0
+    for start, end in spans:
+        pieces.extend((text[last:start], " " * (end - start)))
+        last = end
+    pieces.append(text[last:])
+    return "".join(pieces)
 
 
 def find_markers(text: str) -> list[int]:
     """The numbers the text cites, in order, repeats included."""
-    prose = _FENCE.sub(_blank, text)
-    prose = _INLINE_CODE.sub(_blank, prose)
-    prose = _DEFINITION.sub(_blank, prose)
+    prose = _without_code_spans(_without_fences(text))
+    prose = _DEFINITION.sub(lambda match: " " * len(match.group(0)), prose)
     return [int(match.group(1)) for match in _MARKER.finditer(prose)]
 
 

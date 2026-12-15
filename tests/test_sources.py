@@ -183,3 +183,20 @@ def test_a_record_is_checked_where_it_comes_in():
 def test_the_instruction_teaches_the_marker_it_checks():
     assert "[1]" in CITE_INSTRUCTION and CITE_KEY in CITE_INSTRUCTION
     assert find_markers(CITE_INSTRUCTION) != []
+
+
+def test_code_is_found_the_way_markdown_finds_it():
+    assert find_markers("``a ` [1] b`` [2]") == [2]
+    assert find_markers("a ` [1] never closed [2]") == [1, 2]
+    assert find_markers("[1]\n~~~~\n[2]\n~~~\n[3]\n~~~~\n[4]") == [1, 4]
+    assert find_markers("[1]\n```\n[2] never closed") == [1]
+
+
+def test_reading_markers_stays_linear_in_the_text():
+    """Backtick runs that never close, of many lengths: each is looked up once."""
+    import time
+
+    text = "".join("`" * length + " z " for length in range(2, 400)) + "`y [1] " * 20000
+    started = time.perf_counter()
+    assert find_markers(text)[-1] == 1
+    assert time.perf_counter() - started < 0.5
