@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Callable, Optional
 
 from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.events import Event
+from google.adk.sessions.state import State
 from google.genai import types
 
 from ..replies.agent_note import NOTE_CALL
@@ -27,7 +29,7 @@ class ToolStep:
 @dataclass(frozen=True)
 class TurnSoFar:
     """The turn's tool calls in order (the one being handled included), the person's
-    message that started it, and the session's state."""
+    message that started it, and a read-only copy of the session's state."""
 
     steps: tuple[ToolStep, ...]
     message: Optional[types.Content]
@@ -55,4 +57,6 @@ def turn_so_far(context: ReadonlyContext) -> TurnSoFar:
         and part.function_call.name
         and part.function_call.name != NOTE_CALL
     )
-    return TurnSoFar(steps=steps, message=context.user_content, state=context.state)
+    raw = context.state
+    state = MappingProxyType(raw.to_dict() if isinstance(raw, State) else dict(raw))
+    return TurnSoFar(steps=steps, message=context.user_content, state=state)

@@ -2,8 +2,9 @@
 
 It goes through the same tool the agent would call (``tools/consult.py``), so the
 per-turn and per-conversation budgets, the route, the metering and the timeout are the
-same. It is made under a call id its trigger fixes (``<trigger>:<point>``): a replay of
-the run after a restart gets the same id back, so the meter writes the same row.
+same. It is made under a call id the run fixes (``<run id>:<point>``): a run that a
+restart resumes keeps its id, so a consultation made again after a restart cut the first
+one off is metered under the same id, and the meter writes the same row.
 
 No call is made when the turn has no advisor or its budget is spent; the route's own
 check covers an advisor that can't be reached. Either way, and when the advisor fails,
@@ -20,8 +21,8 @@ from ..tools.consult import AdvisorConsultTool, AdvisorToolset
 from .points import Checkpoint
 
 
-def call_id(trigger: str, point: Checkpoint) -> str:
-    return f"{trigger}:{point.value}"
+def call_id(run_id: str, point: Checkpoint) -> str:
+    return f"{run_id}:{point.value}"
 
 
 def within(text: str, limit: int) -> str:
@@ -46,7 +47,6 @@ async def consult(
     advisor: AdvisorToolset,
     context: ToolContext,
     point: Checkpoint,
-    trigger: str,
     question: str,
     material: str,
 ) -> Optional[tuple[AdvisorConsultTool, dict[str, Any]]]:
@@ -56,7 +56,7 @@ async def consult(
     if tool is None or not tool.has_remaining_budget(context):
         return None
     own_id = context.function_call_id
-    context.function_call_id = call_id(trigger, point)
+    context.function_call_id = call_id(context.invocation_id, point)
     try:
         args = {"question": question, "context": material}
         return tool, await tool.run_async(args=args, tool_context=context)

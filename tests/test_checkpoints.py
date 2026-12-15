@@ -232,7 +232,8 @@ def test_a_heavy_turn_with_a_deliverable_gets_a_plan_and_a_review_before_it_is_h
     )
     assert review["status"] == "held_for_review"
     assert DECKS == ["Sales: 42"] and answers["deck-2"] == {"made": "Sales: 42"}
-    assert Meter.calls == ["read-1:plan", "deck-1:review"]
+    run_id = session.events[-1].invocation_id
+    assert Meter.calls == [f"{run_id}:plan", f"{run_id}:review"]
     assert "region,sales" in Advice.requests[0] and "every figure comes from code output" in Advice.requests[1]
     assert "Sales: 52" in Advice.requests[1]
     assert len(Scripted.requests) == 4
@@ -249,7 +250,7 @@ def test_a_heavy_turn_without_a_deliverable_has_its_answer_reviewed_and_the_loop
 
     assert len(Advice.requests) == 2 and "Total sales: 52." in Advice.requests[1]
     assert "every figure comes from code output" in Advice.requests[1]
-    assert Meter.calls[0] == "read-1:plan" and Meter.calls[1].endswith(":review")
+    assert [call.split(":")[-1] for call in Meter.calls] == ["plan", "review"]
     last = Scripted.requests[-1]
     assert "advice 2" in _sent_text(last)
     assert all(
@@ -384,3 +385,49 @@ def test_each_consultation_counts_towards_the_runs_cost_ceiling():
          limits=Limits(max_seconds=600, max_cost_usd=10, max_steps=50, costs=costs))
 
     assert Limits.spent == [1.0]
+
+
+def test_deliverables_called_side_by_side_are_all_held_for_the_one_review():
+    both = LlmResponse(content=types.Content(role="model", parts=[
+        types.Part(function_call=types.FunctionCall(id="deck-1", name="make_deck", args={"title": "A"})),
+        types.Part(function_call=types.FunctionCall(id="deck-2", name="make_deck", args={"title": "B"})),
+    ]))
+    _, session = _run([_call("read-1", "read_file", name="sales.csv"), both,
+                       _call("deck-3", "make_deck", title="A and B"), _text("Done.")])
+
+    answers = _responses(session)
+    assert answers["deck-1"]["status"] == answers["deck-2"]["status"] == "held_for_review"
+    assert DECKS == ["A and B"] and len(Meter.calls) == 2
+
+
+def test_a_deliverable_first_gets_its_review_and_no_plan_after_it():
+    _, session = _run([_call("deck-1", "make_deck", title="A"), _call("deck-2", "make_deck", title="A"),
+                       _text("Done.")])
+
+    assert [call.split(":")[-1] for call in Meter.calls] == ["review"]
+    assert CHECKPOINT_KEY not in _responses(session)["deck-2"] and DECKS == ["A"]
+
+
+def test_a_reply_cut_at_the_output_limit_is_not_reviewed_as_the_answer():
+    cut = LlmResponse(content=types.Content(role="model", parts=[types.Part(text="Total sal")]),
+                      finish_reason=types.FinishReason.MAX_TOKENS)
+    _run([_call("read-1", "read_file", name="sales.csv"), cut], settings=_settings(points=frozenset({Checkpoint.REVIEW})))
+
+    assert Meter.calls == []
+
+
+def test_a_resumed_run_counts_what_its_checkpoints_cost_towards_the_ceiling():
+    costs = RunCosts(cost_of_tool=lambda name, result: result.get("cost_usd", 0.0) if name == "model_consult" else 0.0)
+    runner, session = _run([_call("read-1", "read_file", name="sales.csv"), _text("Total sales: 52."), _text("Checked.")],
+                           limits=RunLimits(max_seconds=600, max_cost_usd=10, max_steps=50, costs=costs))
+    limits = RunLimits(max_seconds=600, max_cost_usd=10, max_steps=50, costs=costs)
+    resumed = CheckpointPlugin(_advisor(), _settings(), is_heavy, limits=limits)
+    context = InvocationContext(session_service=runner.session_service, invocation_id=session.events[-1].invocation_id,
+                                agent=runner.agent, session=session, run_config=RunConfig())
+
+    async def resume() -> float:
+        await limits.before_run_callback(invocation_context=context)
+        await resumed.before_run_callback(invocation_context=context)
+        return limits.budget(context.invocation_id).cost_usd
+
+    assert asyncio.run(resume()) == 1.0

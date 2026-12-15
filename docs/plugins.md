@@ -28,7 +28,7 @@ The constraints, each stated in the plugin's source:
 | `HandBackPlugin` | after `SteeringPlugin` (the task's report goes into the history before the call it handed back) and after `RunLimits` |
 | `BadRepliesPlugin` | right after `PlanFieldPlugin`; before `ApprovalPlugin`; before the ledger, cache-usage and log plugins, so they see the repaired reply |
 | `LoopGuardPlugin` | after `BadRepliesPlugin`, and before `ApprovalPlugin` (a call that won't run is never put to the person) |
-| `CheckpointPlugin` | after `BadRepliesPlugin` (it answers the review's note) and `LoopGuardPlugin`; before `ApprovalPlugin` (a held deliverable is never put to the person or recorded as run) and `ToolResultLimitPlugin` |
+| `CheckpointPlugin` | after `RunLimits` (it adds to the budget that one starts), `BadRepliesPlugin` (it answers the review's note), `LoopGuardPlugin` and `LedgerPlugin` (a reply is settled before its review's call); before `ApprovalPlugin` (a held deliverable is never put to the person or recorded as run) and `ToolResultLimitPlugin`. A `ToolLedgerPlugin` after it times a tool with the plan's consultation in it |
 | tool gateway plugin | before `ApprovalPlugin`; after `PlanFieldPlugin` (a `call_tool` answer keeps only its `name` and `arguments`, so the plan is lifted first) and before `LoopGuardPlugin` and `BadRepliesPlugin`, which read a call by its tool's name |
 | `ToolLedgerPlugin` | right after `ApprovalPlugin` (a held or denied call is not recorded as run), and before `ToolResultLimitPlugin` |
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
@@ -95,8 +95,9 @@ gate's answer in place of a call it holds or denies. See [approval](approval.md)
 Repairs tool-call arguments the schema settles, holds every call of a reply cut at the
 output limit, and sends one note per run for an empty reply or a dropped cut call. `notes`
 maps further note kinds to their text, for a product plugin that adds its own note
-(`agent_note.add_note`); a note written for one reply carries its text in the call and is
-answered with it (`CheckpointPlugin`'s review). `LoopGuardPlugin` is one: pass
+(`agent_note.add_note`); a note written for one reply (`CheckpointPlugin`'s review) is
+answered with its text, kept by the id of the call `add_note` made, so a call the model
+writes under the note's name never gets its own text back. `LoopGuardPlugin` is one: pass
 `notes={loop_guard.KIND: loop_guard.NOTE}` with it, or its note call is answered with the
 empty-reply note. Callbacks: `before_model_callback` (rewrites the request so the
 provider never sees a note call), `after_model_callback` (in place), `before_tool_callback`,
@@ -120,9 +121,11 @@ Consults the advisor at the plan and the review of a heavy turn, through the tur
 `after_tool_callback` (adds the plan's guidance to a result, in place),
 `before_tool_callback` (holds a deliverable's first call for the review),
 `after_model_callback` (adds the review's note to an answer, in place),
+`before_run_callback` (gives a resumed run's ceiling back what its checkpoints cost),
 `after_run_callback`. Returns a value: from `before_tool_callback` only, the held call's
-review. What a run has passed it reads from the run's events; in memory, the points
-started in each open run, dropped when it ends.
+review. What a run has passed and what it cost it keeps in session state under
+`advisor_checkpoints`; in memory, the points started in each open run, dropped when it
+ends.
 
 ### `ContextBudgetPlugin(window_of_turn, settings)`
 
