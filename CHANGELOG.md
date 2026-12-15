@@ -39,6 +39,12 @@ figures below are from it, before and after.
 
 ### Added
 
+- **Sources an answer can cite** (`harness.sources`, `SourcesPlugin`). A product's
+  extractors turn a tool's result into source records; each source gets a number that
+  stays the same for the whole conversation, the model reads the numbers at the start of
+  the result, the client gets the records on the call's event, and a final answer's `[n]`
+  markers are checked against the numbers that exist. See `docs/sources.md`.
+
 - **The model can see its run's limits.** `RunMeterPlugin` adds one line after each tool
   step with the steps, time and cost the run has used of the limits `RunLimits` enforces,
   so the model can plan to finish within them rather than be paused. The line is last in the

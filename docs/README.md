@@ -46,6 +46,7 @@ in [adk.md](adk.md).
 | [tools.md](tools.md) | `harness.tools` | The tools and toolsets the agent calls |
 | [plugins.md](plugins.md) | `harness.plugins` | Every plugin, what it hooks and where order matters |
 | [files.md](files.md) | `harness.files` | A conversation's files and their layout |
+| [sources.md](sources.md) | `harness.sources` | Numbered sources an answer cites, and the check of its markers |
 | [library.md](library.md) | `harness.library` | Reading plugin archives, repositories and marketplaces |
 | [voice.md](voice.md) | `harness.voice` | Endpointing, clip transcription, sentence-by-sentence speech |
 | [auth.md](auth.md) | `harness.auth` | Checking the caller's token on the service |
