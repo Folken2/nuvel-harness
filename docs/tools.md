@@ -235,8 +235,10 @@ advisor itself, at two points, and the agent still does the work:
   counts towards the run's ceiling, and a resumed run's ceiling gets it back.
 - **No advisor, no budget left, unreachable or failed:** nothing is added and the turn goes
   on as it would have. Each point is tried once per run. What a run has passed, and what
-  it cost, is kept in session state under `advisor_checkpoints`, saved with the event of
-  the step that consulted, so a resumed run doesn't consult again.
+  it cost, is kept in session state, one key per point (`advisor_checkpoints:<point>`),
+  saved with the event of the step that consulted, so a resumed run doesn't consult
+  again. Each key is written once, so the record holds however a step's parallel calls
+  share their state.
 - **A light turn** (the predicate false) gets no call, no change to its request and no
   extra step.
 

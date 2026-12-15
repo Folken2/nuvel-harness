@@ -431,3 +431,16 @@ def test_a_resumed_run_counts_what_its_checkpoints_cost_towards_the_ceiling():
         return limits.budget(context.invocation_id).cost_usd
 
     assert asyncio.run(resume()) == 1.0
+
+
+def test_points_passed_in_one_step_of_parallel_calls_are_all_kept():
+    side_by_side = LlmResponse(content=types.Content(role="model", parts=[
+        types.Part(function_call=types.FunctionCall(id="read-1", name="read_file", args={"name": "sales.csv"})),
+        types.Part(function_call=types.FunctionCall(id="deck-1", name="make_deck", args={"title": "A"})),
+    ]))
+    _, session = _run([side_by_side, _call("deck-2", "make_deck", title="A"), _text("Done.")])
+
+    run = session.events[-1].invocation_id
+    assert sorted(call.split(":")[-1] for call in Meter.calls) == ["plan", "review"]
+    assert session.state["advisor_checkpoints:plan"]["run"] == run
+    assert session.state["advisor_checkpoints:review"]["run"] == run

@@ -123,9 +123,9 @@ Consults the advisor at the plan and the review of a heavy turn, through the tur
 `after_model_callback` (adds the review's note to an answer, in place),
 `before_run_callback` (gives a resumed run's ceiling back what its checkpoints cost),
 `after_run_callback`. Returns a value: from `before_tool_callback` only, the held call's
-review. What a run has passed and what it cost it keeps in session state under
-`advisor_checkpoints`; in memory, the points started in each open run, dropped when it
-ends.
+review. What a run has passed and what it cost it keeps in session state, one key
+per point (`advisor_checkpoints:plan`, `advisor_checkpoints:review`); in memory, the
+points started in each open run, dropped when it ends.
 
 ### `ContextBudgetPlugin(window_of_turn, settings)`
 

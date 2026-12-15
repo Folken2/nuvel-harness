@@ -5,10 +5,12 @@ heavy, and a held deliverable's review as that call's result, both under
 ``CHECKPOINT_KEY``; an answer's review comes as a note (``replies/agent_note.py``) of kind
 ``REVIEW_NOTE_KIND``.
 
-The run's record is a session state key, written with the event of the step that
-consulted: which points the run has passed and what they cost. It is read back on a
-resume, where the events alone don't say it (a cut result keeps the guidance only as
-text) and the run's ceiling rebuilds its cost from events that don't carry it."""
+The run's record is one session state key per point, written with the event of the step
+that consulted: the run that passed it and what it cost. Each key is written once and
+never read back to be added to, so the record holds however a step's parallel calls
+share their state. It is read back on a resume, where the events alone don't say it (a
+cut result keeps the guidance only as text) and the run's ceiling rebuilds its cost from
+events that don't carry it."""
 
 from __future__ import annotations
 
@@ -23,8 +25,8 @@ from .points import Checkpoint
 CHECKPOINT_KEY = "advisor_checkpoint"
 REVIEW_NOTE_KIND = "advisor_review"
 HELD_STATUS = "held_for_review"
-# Session state, saved with the step's event: {"run", "passed", "cost_usd"}.
-RECORD_KEY = "advisor_checkpoints"
+# Session state per point, saved with the step's event: {"run", "cost_usd"}.
+RECORD_PREFIX = "advisor_checkpoints:"
 
 
 def mark(point: Checkpoint, guidance: str, instruction: str) -> dict[str, str]:
@@ -36,30 +38,32 @@ def is_marked(result: Any) -> bool:
     return isinstance(result, Mapping) and isinstance(result.get(CHECKPOINT_KEY), Mapping)
 
 
-def _record(context: ReadonlyContext) -> Mapping[str, Any]:
-    record = context.state.get(RECORD_KEY)
+def record_key(point: Checkpoint) -> str:
+    return f"{RECORD_PREFIX}{point.value}"
+
+
+def _record(context: ReadonlyContext, point: Checkpoint) -> Mapping[str, Any]:
+    record = context.state.get(record_key(point))
     if isinstance(record, Mapping) and record.get("run") == context.invocation_id:
         return record
     return {}
 
 
+def _cost(record: Mapping[str, Any]) -> float:
+    cost = record.get("cost_usd")
+    return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else 0.0
+
+
 def points_passed(context: ReadonlyContext) -> set[Checkpoint]:
     """The points this run has consulted the advisor at."""
-    passed = _record(context).get("passed") or []
-    return {point for point in Checkpoint if point.value in passed}
+    return {point for point in Checkpoint if _record(context, point)}
 
 
 def cost_recorded(context: ReadonlyContext) -> float:
     """What this run's checkpoints have cost so far, as the run's ceiling counts it."""
-    cost = _record(context).get("cost_usd")
-    return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else 0.0
+    return sum(_cost(_record(context, point)) for point in Checkpoint)
 
 
 def record(context: ToolContext, point: Checkpoint, cost_usd: float) -> None:
-    """Adds ``point`` and its cost to the run's record, in the state of the step's event."""
-    passed = sorted({*(p.value for p in points_passed(context)), point.value})
-    context.state[RECORD_KEY] = {
-        "run": context.invocation_id,
-        "passed": passed,
-        "cost_usd": cost_recorded(context) + cost_usd,
-    }
+    """Records ``point`` and its cost for this run, in the state of the step's event."""
+    context.state[record_key(point)] = {"run": context.invocation_id, "cost_usd": cost_usd}
