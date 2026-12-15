@@ -3,6 +3,7 @@
 from .approval import ApprovalPlugin
 from .bad_replies import BadRepliesPlugin
 from .cache_usage import CacheUsagePlugin
+from .checkpoints import CheckpointPlugin
 from .context_budget import ContextBudgetPlugin
 from .hand_back import HandBackPlugin
 from .ledger import LedgerPlugin
@@ -27,6 +28,7 @@ __all__ = [
     "ApprovalPlugin",
     "BadRepliesPlugin",
     "CacheUsagePlugin",
+    "CheckpointPlugin",
     "ContextBudgetPlugin",
     "HandBackPlugin",
     "LedgerPlugin",

@@ -179,6 +179,12 @@ puts that data back in.
 - **Advisor.** The harness's `AdvisorConsultTool` picks the advisor model per turn, routes the
   call and records it in the ledger. ADK calls its advisor outside the plugins, so nothing would
   record it.
+- **Forced consultations.** ADK's `ForceEscalationPlugin` forces the model to call the advisor
+  (on its first step, on a repeated call, or before chosen tools) by setting the request's
+  tool choice. A forced tool choice is refused by some providers while the model thinks, and
+  the model still writes the question. The harness's `CheckpointPlugin` consults the advisor
+  itself, at the plan and the review of a turn the host calls heavy, with the host's
+  checklist, and hands the guidance back in a tool result or a note.
 - **Asking the person.** ADK's `get_user_choice_tool` and the harness's `ask_person` pause the
   run the same way, as a long-running tool. `ask_person` also checks the question. Use one.
 
