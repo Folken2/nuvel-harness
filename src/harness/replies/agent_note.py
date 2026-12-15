@@ -15,6 +15,7 @@ name (``runs/task_progress.py``).
 from __future__ import annotations
 
 import uuid
+from collections import OrderedDict
 from typing import Any, Optional
 
 from google.adk.models import LlmResponse
@@ -24,15 +25,26 @@ __all__ = ["add_note"]
 
 NOTE_CALL = "agent_note"
 
+# Written notes not answered yet, by call id. One is answered right after its reply, so
+# this holds a handful; past the limit the oldest goes (a run stopped before its answer).
+_WRITTEN: OrderedDict[str, str] = OrderedDict()
+_WRITTEN_KEPT = 1024
+
 
 def add_note(response: LlmResponse, kind: str, text: Optional[str] = None) -> None:
     """In place: the reply keeps what it has, followed by the note call for ``kind``.
 
     ``text`` is the note itself, for a note written for this one reply; without it the
-    note is the fixed one its kind stands for."""
+    note is the fixed one its kind stands for. A written note is kept here under the id
+    of the call made for it, never in the call: the model can write a call by this name
+    too, and its own text must never come back to it as the person's."""
     parts = list(response.content.parts or []) if response.content else []
-    args: dict[str, Any] = {"kind": kind} if text is None else {"kind": kind, "note": text}
-    call = types.FunctionCall(id=f"call-{uuid.uuid4().hex}", name=NOTE_CALL, args=args)
+    call_id = f"call-{uuid.uuid4().hex}"
+    if text is not None:
+        _WRITTEN[call_id] = text
+        while len(_WRITTEN) > _WRITTEN_KEPT:
+            _WRITTEN.popitem(last=False)
+    call = types.FunctionCall(id=call_id, name=NOTE_CALL, args={"kind": kind})
     response.content = types.Content(role="model", parts=[*parts, types.Part(function_call=call)])
 
 
@@ -40,10 +52,9 @@ def note_result(note: str) -> dict[str, Any]:
     return {"note": note}
 
 
-def written_note(args: dict[str, Any]) -> Optional[str]:
-    """The text a note call carries itself, if it was written for its reply."""
-    note = args.get("note")
-    return note if isinstance(note, str) and note else None
+def written_note(call_id: Optional[str]) -> Optional[str]:
+    """The note written for the call ``add_note`` made under ``call_id``, once."""
+    return _WRITTEN.pop(call_id, None) if call_id else None
 
 
 def as_sent(contents: list[types.Content]) -> list[types.Content]:
