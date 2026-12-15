@@ -7,7 +7,7 @@ from typing import Any, Sequence
 
 from .record import Source
 
-CITE_KEY = "cite"
+CITE_KEY = "cite_sources"
 
 
 def cite_entry(source: Source) -> dict[str, Any]:
@@ -17,8 +17,12 @@ def cite_entry(source: Source) -> dict[str, Any]:
     return entry
 
 
-def stamp_result(result: dict[str, Any], sources: Sequence[Source]) -> None:
-    rest = [(key, value) for key, value in result.items() if key != CITE_KEY]
+def stamp_result(result: dict[str, Any], sources: Sequence[Source]) -> bool:
+    """Whether the numbers went in: a result that already has the key keeps its own value."""
+    if CITE_KEY in result:
+        return False
+    rest = list(result.items())
     result.clear()
     result[CITE_KEY] = [cite_entry(source) for source in sources]
     result.update(rest)
+    return True

@@ -27,7 +27,7 @@ from .. import wire_names
 from ..sources.extractors import Extractor, ToolCall, extract
 from ..sources.markers import check_markers
 from ..sources.numbers import number, saved_keys
-from ..sources.stamp import stamp_result
+from ..sources.stamp import CITE_KEY, stamp_result
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,8 @@ class SourcesPlugin(BasePlugin):
         if not drafts:
             return None
         sources = number(tool_context.state, drafts)
-        stamp_result(result, sources)
+        if not stamp_result(result, sources):
+            logger.info("%s has its own %r: its sources go to the client only", tool.name, CITE_KEY)
         if tool_context.function_call_id:
             calls = self._found.setdefault(tool_context.invocation_id, {})
             calls[tool_context.function_call_id] = [source.as_wire() for source in sources]
@@ -70,6 +71,8 @@ class SourcesPlugin(BasePlugin):
         if not found:
             return
         sources = {call_id: found.pop(call_id) for call_id in list(found) if call_id in ids}
+        if not found:
+            del self._found[invocation_context.invocation_id]
         if not sources:
             return
         event.custom_metadata = {**(event.custom_metadata or {}), wire_names.SOURCES: sources}
@@ -86,4 +89,8 @@ class SourcesPlugin(BasePlugin):
         event.custom_metadata = {**(event.custom_metadata or {}), wire_names.CITATIONS: citations}
 
     async def after_run_callback(self, *, invocation_context: InvocationContext) -> None:
+        self._found.pop(invocation_context.invocation_id, None)
+
+    async def on_run_error_callback(self, *, invocation_context: InvocationContext, error: Exception) -> None:
+        # A run that fails skips after_run_callback.
         self._found.pop(invocation_context.invocation_id, None)

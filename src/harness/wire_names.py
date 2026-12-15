@@ -17,6 +17,7 @@ from typing import Optional
 # The names a client reads too. Each resolves through ``__getattr__`` when it is read, so
 # ``from harness.wire_names import PAUSED`` works once the namespace is said.
 __all__ = [
+    "CITATIONS",
     "COST_USD",
     "INTERRUPTED",
     "MESSAGE_ID",
@@ -26,7 +27,6 @@ __all__ = [
     "ROUTED_MODEL",
     "RUN_FRAME",
     "SOURCES",
-    "CITATIONS",
     "STEER_FRAME",
     "STEER_ID",
     "TASK_FRAME",
@@ -41,6 +41,7 @@ _namespace: Optional[str] = None
 _METADATA = "metadata"
 _FRAME = "frame"
 _SCOPE = "scope"
+_STATE = "state"
 
 _NAMES: dict[str, tuple[str, str]] = {
     # On a model call's event. A client reads the first two; the ledger reads the others.
@@ -63,10 +64,11 @@ _NAMES: dict[str, tuple[str, str]] = {
     "PAGES": (_METADATA, "pages"),
     # On a tool call's event: the sources its result carries, kept per call id; on an
     # answer's event: the numbers it cited and the ones it made up (sources/,
-    # plugins/sources.py). In the session's state: every source's key, in number order.
+    # plugins/sources.py). In the session's state: every source's key, in number order,
+    # under a name with a colon, which ADK's state schema check leaves to its owner.
     "SOURCES": (_METADATA, "sources"),
     "CITATIONS": (_METADATA, "citations"),
-    "SOURCE_KEYS": (_METADATA, "source_keys"),
+    "SOURCE_KEYS": (_STATE, "source_keys"),
     # On a message that joined a running turn: the client's id for it (runs/steering.py).
     "STEER_ID": (_METADATA, "steer_id"),
     # On a user-role message the agent wrote into the history itself, such as the
@@ -120,12 +122,17 @@ def frame_key(name: str) -> str:
     return f"{namespace()}{name[:1].upper()}{name[1:]}"
 
 
+def state_key(name: str) -> str:
+    """A key of the session's state: namespace, colon, name."""
+    return f"{namespace()}:{name}"
+
+
 def scope_key(name: str) -> str:
     """A key on an ASGI scope: namespace, dot, name."""
     return f"{namespace()}.{name}"
 
 
-_SPELL = {_METADATA: metadata_key, _FRAME: frame_key, _SCOPE: scope_key}
+_SPELL = {_METADATA: metadata_key, _FRAME: frame_key, _SCOPE: scope_key, _STATE: state_key}
 
 
 def all_names() -> dict[str, str]:

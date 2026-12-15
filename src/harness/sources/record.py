@@ -47,9 +47,9 @@ class SourceDraft:
             raise ValueError("a source has a kind")
         url = _web_url(self.url)
         thumbnail = _web_url(self.thumbnail_url)
-        if self.page is not None and (isinstance(self.page, bool) or self.page < 1):
+        if self.page is not None and (isinstance(self.page, bool) or not isinstance(self.page, int) or self.page < 1):
             raise ValueError("a source's page counts from 1")
-        title = _text(self.title, TITLE_CHARS) or url or self.file_ref
+        title = _text(self.title or url or self.file_ref, TITLE_CHARS) or _text(url or self.file_ref, TITLE_CHARS)
         if not title:
             raise ValueError("a source has a title, a url or a file")
         object.__setattr__(self, "kind", self.kind.strip())

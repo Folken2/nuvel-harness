@@ -200,3 +200,70 @@ def test_reading_markers_stays_linear_in_the_text():
     started = time.perf_counter()
     assert find_markers(text)[-1] == 1
     assert time.perf_counter() - started < 0.5
+
+
+def test_an_extractor_that_returns_none_or_fails_while_read_never_costs_the_run():
+    def bare_return(call: ToolCall):
+        return None
+
+    def failing_generator(call: ToolCall):
+        yield SourceDraft(kind="web", title="A", url="https://a.test/")
+        raise RuntimeError("half read")
+
+    session = _Session()
+    plugin = SourcesPlugin([bare_return, failing_generator, _web])
+    result = _call(plugin, session, "search", _hits("https://b.test/2"), "c1")
+    assert result[CITE_KEY] == [{"n": 1, "title": "Page 2"}]
+
+
+def test_a_tools_own_key_of_the_same_name_is_kept():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    result = _call(plugin, session, "search", {CITE_KEY: "410 U.S. 113", **_hits("https://a.test/1")}, "c1")
+    assert result[CITE_KEY] == "410 U.S. 113"
+    sent = _on_event(plugin, session, _response_event("c1")).custom_metadata[wire_names.SOURCES]
+    assert [record["id"] for record in sent["c1"]] == [1]
+
+
+def test_what_counts_as_the_same_source():
+    session = _Session()
+
+    def pages(call: ToolCall) -> list[SourceDraft]:
+        return [SourceDraft(kind="web", title="T", url=url, page=page) for url, page in call.result["pages"]]
+
+    plugin = SourcesPlugin([pages])
+    result = _call(plugin, session, "t", {"pages": [
+        ("https://a.test/doc.pdf", 2),
+        ("https://a.test/doc.pdf", 7),
+        ("https://A.test:443/doc.pdf#x", 2),
+        ("https://a.test/q?b=2&a=1", None),
+        ("https://a.test/q/?a=1&b=2", None),
+        ("http://a.test:8080/q?a=1&b=2", None),
+    ]}, "c1")
+    assert [entry["n"] for entry in result[CITE_KEY]] == [1, 2, 3, 4]
+
+
+def test_the_numbers_key_passes_a_state_schema_check():
+    assert ":" in wire_names.SOURCE_KEYS
+
+
+def test_a_run_that_fails_leaves_nothing_behind():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    _call(plugin, session, "search", _hits("https://a.test/1"), "c1", "inv-9")
+    context = SimpleNamespace(invocation_id="inv-9", session=session)
+    asyncio.run(plugin.on_run_error_callback(invocation_context=context, error=RuntimeError("x")))
+    _call(plugin, session, "search", _hits("https://a.test/1"), "c2", "inv-10")
+    _on_event(plugin, session, _response_event("c2", invocation_id="inv-10"), "inv-10")
+    assert plugin._found == {}
+
+
+def test_markers_stand_after_words_and_in_languages_without_spaces():
+    assert find_markers("Rain is wet[1]. In 2024[2]. 下雨[3]。 See [docs][4] and [5][6].\n\n[4]: https://x.test") == [1, 2, 3, 5, 6]
+    assert find_markers("a ` stray\n\nlater [1] and ` another") == [1]
+
+
+def test_a_record_page_is_a_whole_number_and_a_long_address_title_is_cut():
+    with pytest.raises(ValueError):
+        SourceDraft(kind="file", title="A", file_ref="x", page=2.5)  # type: ignore[arg-type]
+    assert len(SourceDraft(kind="web", title="", url="https://a.test/" + "p" * 500).title) == 300

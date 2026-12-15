@@ -1,15 +1,17 @@
 """What an extractor reads, and running the product's extractors over one call.
 
 An extractor is the product's knowledge of one tool's result: it returns the sources the
-result carries, or nothing when the call isn't its tool's. One that fails is logged by
-the error's type and skipped; a source never costs the call.
+result carries, or nothing (an empty list or None) when the call isn't its tool's. One
+that fails is logged by the error's type and skipped; a source never costs the call.
+A draft with a bad address raises where it is made, so an extractor that reads many
+hits makes each draft in its own ``try`` (or checks the address first) to keep the rest.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from .record import SourceDraft
 
@@ -23,14 +25,14 @@ class ToolCall:
     result: Any
 
 
-Extractor = Callable[[ToolCall], Sequence[SourceDraft]]
+Extractor = Callable[[ToolCall], Optional[Iterable[SourceDraft]]]
 
 
 def extract(extractors: Sequence[Extractor], call: ToolCall) -> list[SourceDraft]:
     found: list[SourceDraft] = []
     for extractor in extractors:
         try:
-            drafts = extractor(call)
+            drafts = list(extractor(call) or [])
         except Exception as error:  # noqa: BLE001 - a source never costs the call
             logger.warning("sources of %s skipped: %s", call.name, type(error).__name__)
             continue

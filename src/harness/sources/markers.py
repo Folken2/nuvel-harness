@@ -1,7 +1,9 @@
 """The citation marker an answer writes: ``[n]`` after the claim, several as ``[1][3]``.
 
-A marker is read in prose only: not inside code (fenced or inline), and not as a link's
-text (``[n](...)``) or a reference definition at a line's start (``[n]: ...``).
+A marker is read in prose only, wherever it stands (after a space, a word, a figure, or
+in a language written without spaces): not inside code (fenced or inline), not as a
+link's text (``[n](...)``), the label of a reference link (``[docs][1]``) or a reference
+definition at a line's start (``[n]: ...``).
 """
 
 from __future__ import annotations
@@ -12,7 +14,8 @@ from dataclasses import dataclass
 
 _FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
 _TICKS = re.compile(r"`+")
-_MARKER = re.compile(r"(?<![\\!\w])\[(\d{1,4})\](?!\()")
+_MARKER = re.compile(r"(?<![\\!])\[(\d{1,4})\](?!\()")
+_PARAGRAPH_BREAK = re.compile(r"(\n[ \t]*\n)")
 _DEFINITION = re.compile(r"^ {0,3}\[\d{1,4}\]:", re.MULTILINE)
 
 
@@ -42,7 +45,13 @@ def _without_fences(text: str) -> str:
 
 def _without_code_spans(text: str) -> str:
     """Code spans blanked: a run of backticks closes at the next run of the same length.
-    Each run is looked up once, so the scan stays linear in the runs."""
+    A span never crosses a blank line. Each run is looked up once, so the scan stays
+    linear in the runs."""
+    pieces = _PARAGRAPH_BREAK.split(text)
+    return "".join(piece if index % 2 else _paragraph_without_code_spans(piece) for index, piece in enumerate(pieces))
+
+
+def _paragraph_without_code_spans(text: str) -> str:
     runs = [(match.start(), match.end()) for match in _TICKS.finditer(text)]
     by_length: dict[int, list[int]] = {}
     for position, (start, end) in enumerate(runs):
@@ -74,7 +83,15 @@ def find_markers(text: str) -> list[int]:
     """The numbers the text cites, in order, repeats included."""
     prose = _without_code_spans(_without_fences(text))
     prose = _DEFINITION.sub(lambda match: " " * len(match.group(0)), prose)
-    return [int(match.group(1)) for match in _MARKER.finditer(prose)]
+    numbers: list[int] = []
+    last_end = -1
+    for match in _MARKER.finditer(prose):
+        follows_bracket = match.start() > 0 and prose[match.start() - 1] == "]"
+        if follows_bracket and match.start() != last_end:
+            continue
+        numbers.append(int(match.group(1)))
+        last_end = match.end()
+    return numbers
 
 
 @dataclass(frozen=True)

@@ -266,11 +266,11 @@ only steps and time can pause a run.
 ### `SourcesPlugin(extractors)`
 
 After each tool call, runs the product's extractors over the result, gives each source its
-conversation-wide number, puts a `cite` list at the start of the result and the records on
+conversation-wide number, puts a `cite_sources` list at the start of the result and the records on
 the call's event under `<namespace>_sources`, keyed by call id. On a final answer, puts the
 numbers it cited and made up under `<namespace>_citations`. Callbacks:
-`after_tool_callback` (in place), `on_event_callback`, `after_run_callback`. Returns
-nothing. See [sources](sources.md).
+`after_tool_callback` (in place), `on_event_callback`, `after_run_callback`,
+`on_run_error_callback`. Returns nothing. See [sources](sources.md).
 
 ### `SteeringPlugin()`
 
