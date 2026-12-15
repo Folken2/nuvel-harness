@@ -25,6 +25,10 @@ def _web_url(value: Optional[str]) -> Optional[str]:
     parts = urlsplit(value.strip())
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
         raise ValueError(f"a source's url is http or https, not {parts.scheme!r}")
+    try:
+        parts.port
+    except ValueError as error:
+        raise ValueError("a source's url has a port from 0 to 65535") from error
     return value.strip()
 
 

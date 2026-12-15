@@ -46,8 +46,13 @@ class SourcesPlugin(BasePlugin):
         drafts = extract(self._extractors, ToolCall(name=tool.name, args=tool_args, result=result))
         if not drafts:
             return None
-        sources = number(tool_context.state, drafts)
-        if not stamp_result(result, sources):
+        try:
+            sources = number(tool_context.state, drafts)
+            stamped = stamp_result(result, sources)
+        except Exception as error:  # noqa: BLE001 - a source never costs the call
+            logger.warning("sources of %s skipped: %s", tool.name, type(error).__name__)
+            return None
+        if not stamped:
             logger.info("%s has its own %r: its sources go to the client only", tool.name, CITE_KEY)
         if tool_context.function_call_id:
             calls = self._found.setdefault(tool_context.invocation_id, {})

@@ -267,3 +267,20 @@ def test_a_record_page_is_a_whole_number_and_a_long_address_title_is_cut():
     with pytest.raises(ValueError):
         SourceDraft(kind="file", title="A", file_ref="x", page=2.5)  # type: ignore[arg-type]
     assert len(SourceDraft(kind="web", title="", url="https://a.test/" + "p" * 500).title) == 300
+
+
+def test_an_address_with_an_impossible_port_is_refused_where_it_is_made():
+    with pytest.raises(ValueError):
+        SourceDraft(kind="web", title="A", url="https://a.test:99999/")
+
+
+def test_a_failure_while_numbering_never_costs_the_call(monkeypatch):
+    import harness.plugins.sources as plugin_module
+
+    def broken(state, drafts):
+        raise ValueError("bad")
+
+    monkeypatch.setattr(plugin_module, "number", broken)
+    session = _Session()
+    result = _call(SourcesPlugin([_web]), session, "search", _hits("https://a.test/1"), "c1")
+    assert CITE_KEY not in result
