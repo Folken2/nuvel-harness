@@ -17,6 +17,7 @@ __all__ = [
     "run_state",
     "runs",
     "service",
+    "sources",
     "tools",
     "traces",
     "voice",

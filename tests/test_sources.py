@@ -1,0 +1,185 @@
+"""Sources: what a tool found gets a number the model cites with, the same number for the
+same source all conversation long, and the records go out on the call's event."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from google.adk.events import Event, EventActions
+from google.adk.sessions.state import State
+from google.genai import types
+
+from harness import wire_names
+from harness.plugins import SourcesPlugin
+from harness.sources import (
+    CITE_INSTRUCTION,
+    CITE_KEY,
+    Source,
+    SourceDraft,
+    ToolCall,
+    check_markers,
+    find_markers,
+    parse_source,
+)
+
+
+def _web(call: ToolCall) -> list[SourceDraft]:
+    if call.name != "search":
+        return []
+    return [SourceDraft(kind="web", title=hit["title"], url=hit["url"], snippet=hit.get("text")) for hit in call.result["hits"]]
+
+
+def _files(call: ToolCall) -> list[SourceDraft]:
+    if call.name != "mcp_drive__find":
+        return []
+    return [SourceDraft(kind="file", title="Plan.pdf", file_ref="drive:42", page=3)]
+
+
+def _broken(call: ToolCall) -> list[SourceDraft]:
+    raise KeyError("hits")
+
+
+class _Session:
+    def __init__(self) -> None:
+        self.state: dict[str, Any] = {}
+
+
+class _ToolContext:
+    def __init__(self, session: _Session, call_id: str, invocation_id: str = "inv-1") -> None:
+        self.function_call_id = call_id
+        self.invocation_id = invocation_id
+        self.actions = EventActions()
+        self.state = State(value=session.state, delta=self.actions.state_delta)
+
+
+def _call(plugin: SourcesPlugin, session: _Session, name: str, result: dict, call_id: str, invocation_id: str = "inv-1") -> dict:
+    context = _ToolContext(session, call_id, invocation_id)
+    returned = asyncio.run(
+        plugin.after_tool_callback(tool=SimpleNamespace(name=name), tool_args={}, tool_context=context, result=result)
+    )
+    assert returned is None
+    return result
+
+
+def _hits(*urls: str) -> dict:
+    return {"hits": [{"title": f"Page {url[-1]}", "url": url, "text": "passage"} for url in urls]}
+
+
+def _response_event(*call_ids: str, invocation_id: str = "inv-1") -> Event:
+    parts = [types.Part(function_response=types.FunctionResponse(id=call_id, name="search", response={})) for call_id in call_ids]
+    return Event(invocation_id=invocation_id, author="agent", content=types.Content(role="user", parts=parts))
+
+
+def _on_event(plugin: SourcesPlugin, session: _Session, event: Event, invocation_id: str = "inv-1") -> Event:
+    context = SimpleNamespace(invocation_id=invocation_id, session=session)
+    assert asyncio.run(plugin.on_event_callback(invocation_context=context, event=event)) is None
+    return event
+
+
+def test_each_source_gets_a_number_put_first_in_the_result():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    result = _call(plugin, session, "search", _hits("https://a.test/1", "https://b.test/2"), "c1")
+    assert list(result)[0] == CITE_KEY
+    assert result[CITE_KEY] == [{"n": 1, "title": "Page 1"}, {"n": 2, "title": "Page 2"}]
+    assert result["hits"][0]["url"] == "https://a.test/1"
+
+
+def test_the_same_source_keeps_its_number_across_calls_and_turns():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    _call(plugin, session, "search", _hits("https://a.test/1"), "c1", "inv-1")
+    again = _call(plugin, session, "search", _hits("https://b.test/2", "HTTPS://A.test/1/#top"), "c2", "inv-2")
+    assert [entry["n"] for entry in again[CITE_KEY]] == [2, 1]
+
+
+def test_numbers_survive_a_new_plugin_reading_the_saved_state():
+    session = _Session()
+    _call(SourcesPlugin([_web]), session, "search", _hits("https://a.test/1", "https://b.test/2"), "c1")
+    saved = _Session()
+    saved.state.update(session.state)
+    result = _call(SourcesPlugin([_web]), saved, "search", _hits("https://b.test/2", "https://c.test/3"), "c9", "inv-7")
+    assert [entry["n"] for entry in result[CITE_KEY]] == [2, 3]
+
+
+def test_a_file_source_is_told_apart_by_its_page_and_says_it():
+    session = _Session()
+    plugin = SourcesPlugin([_files])
+    result = _call(plugin, session, "mcp_drive__find", {"content": [{"type": "text", "text": "found"}]}, "c1")
+    assert result[CITE_KEY] == [{"n": 1, "title": "Plan.pdf", "page": 3}]
+    assert result["content"] == [{"type": "text", "text": "found"}]
+
+
+def test_a_tool_without_sources_and_a_failing_extractor_leave_the_result_alone():
+    session = _Session()
+    plugin = SourcesPlugin([_broken, _web])
+    untouched = _call(plugin, session, "other", {"ok": True}, "c1")
+    assert untouched == {"ok": True}
+    found = _call(plugin, session, "search", _hits("https://a.test/1"), "c2")
+    assert found[CITE_KEY] == [{"n": 1, "title": "Page 1"}]
+
+
+def test_a_result_that_is_not_a_dict_is_left_alone():
+    session = _Session()
+    plugin = SourcesPlugin([lambda call: [SourceDraft(kind="web", title="A", url="https://a.test/")]])
+    context = _ToolContext(session, "c1")
+    returned = asyncio.run(plugin.after_tool_callback(tool=SimpleNamespace(name="t"), tool_args={}, tool_context=context, result="text"))
+    assert returned is None and session.state == {}
+
+
+def test_the_records_go_out_on_the_calls_event_keyed_by_call_id():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    _call(plugin, session, "search", _hits("https://a.test/1"), "c1")
+    _call(plugin, session, "search", _hits("https://b.test/2"), "c2")
+    event = _on_event(plugin, session, _response_event("c1", "c2"))
+    sources = event.custom_metadata[wire_names.SOURCES]
+    assert sources["c1"] == [{"id": 1, "kind": "web", "title": "Page 1", "url": "https://a.test/1", "snippet": "passage"}]
+    assert [record["id"] for record in sources["c2"]] == [2]
+    # Sent once: a later event of the run carries nothing.
+    assert _on_event(plugin, session, _response_event("c1")).custom_metadata is None
+
+
+def _answer(text: str, partial: bool = False) -> Event:
+    return Event(invocation_id="inv-1", author="agent", partial=partial, content=types.Content(role="model", parts=[types.Part(text=text)]))
+
+
+def test_the_answer_says_which_numbers_it_cited_and_which_it_made_up():
+    session = _Session()
+    plugin = SourcesPlugin([_web])
+    _call(plugin, session, "search", _hits("https://a.test/1", "https://b.test/2"), "c1")
+    _on_event(plugin, session, _response_event("c1"))
+    answer = _on_event(plugin, session, _answer("Rain [2]. Sun [1][2]. Snow [7]."))
+    assert answer.custom_metadata[wire_names.CITATIONS] == {"used": [2, 1], "invented": [7]}
+    assert _on_event(plugin, session, _answer("Rain [2]", partial=True)).custom_metadata is None
+    assert _on_event(plugin, session, _answer("No sources here.")).custom_metadata is None
+
+
+def test_markers_are_read_outside_code_and_links_only():
+    text = "A [1], B [2][3].\n\n```\nx = a[4]\n```\nInline `b[5]`, link [6](https://x.test), ref [7]: not\n[10]"
+    assert find_markers(text) == [1, 2, 3, 7, 10]
+    check = check_markers("A [1] B [3] C [1] D [0]", known=2)
+    assert check.used == [1] and check.invented == [3, 0]
+
+
+def test_a_record_is_checked_where_it_comes_in():
+    with pytest.raises(ValueError):
+        SourceDraft(kind="web", title="A", url="javascript:alert(1)")
+    with pytest.raises(ValueError):
+        SourceDraft(kind="", title="A")
+    with pytest.raises(ValueError):
+        SourceDraft(kind="file", title="A", file_ref="x", page=0)
+    assert SourceDraft(kind="web", title="  ", url="https://a.test/x").title == "https://a.test/x"
+    assert len(SourceDraft(kind="web", title="A", url="https://a.test/", snippet="w " * 5000).snippet or "") <= 1000
+    source = Source.of(3, SourceDraft(kind="file", title="Plan.pdf", file_ref="drive:42", page=2))
+    assert parse_source(source.as_wire()) == source
+    assert parse_source({"id": "3", "kind": "web", "title": "x"}) is None
+    assert parse_source("not a record") is None
+
+
+def test_the_instruction_teaches_the_marker_it_checks():
+    assert "[1]" in CITE_INSTRUCTION and CITE_KEY in CITE_INSTRUCTION
+    assert find_markers(CITE_INSTRUCTION) != []

@@ -34,6 +34,7 @@ The constraints, each stated in the plugin's source:
 | `ProgressReminderPlugin` | after every plugin that rewrites or adds to the request's messages (`SteeringPlugin`, `OldResultsPlugin`, `ContextBudgetPlugin`), so it counts what the model will see; before `PrefixWatchPlugin` |
 | `PrefixWatchPlugin` | last among the before-model callbacks, after every plugin that changes the request, except `RunMeterPlugin` |
 | `RunMeterPlugin` | right after `PrefixWatchPlugin`, and after `RunLimits` and every plugin that adds to the request's messages, so the meter is the last message. The watch compares requests without it: the meter lies past the cache point and is never sent again |
+| `SourcesPlugin` | before `ToolResultLimitPlugin`, so the numbers are at the start of a result before it is cut |
 | `ToolResultLimitPlugin` | last: any after-tool callback after it would miss every result it changes |
 
 One order that meets all of them:
@@ -261,6 +262,15 @@ How `RunLimits` prices a run. `limits_key` and `pricing_key` are the state keys 
 turn's ceiling and its model's prices arrive. `cost_of_call(llm_response, pricing)` and
 `cost_of_tool(tool_name, result)` return dollars; both default to 0, so with nothing set
 only steps and time can pause a run.
+
+### `SourcesPlugin(extractors)`
+
+After each tool call, runs the product's extractors over the result, gives each source its
+conversation-wide number, puts a `cite` list at the start of the result and the records on
+the call's event under `<namespace>_sources`, keyed by call id. On a final answer, puts the
+numbers it cited and made up under `<namespace>_citations`. Callbacks:
+`after_tool_callback` (in place), `on_event_callback`, `after_run_callback`. Returns
+nothing. See [sources](sources.md).
 
 ### `SteeringPlugin()`
 

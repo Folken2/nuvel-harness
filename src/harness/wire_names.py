@@ -25,6 +25,8 @@ __all__ = [
     "RESPONSE_ID",
     "ROUTED_MODEL",
     "RUN_FRAME",
+    "SOURCES",
+    "CITATIONS",
     "STEER_FRAME",
     "STEER_ID",
     "TASK_FRAME",
@@ -59,6 +61,12 @@ _NAMES: dict[str, tuple[str, str]] = {
     # On a tool call's event: the page its server attached, kept per call id
     # (tools/mcp_apps/, plugins/mcp_app_pages.py).
     "PAGES": (_METADATA, "pages"),
+    # On a tool call's event: the sources its result carries, kept per call id; on an
+    # answer's event: the numbers it cited and the ones it made up (sources/,
+    # plugins/sources.py). In the session's state: every source's key, in number order.
+    "SOURCES": (_METADATA, "sources"),
+    "CITATIONS": (_METADATA, "citations"),
+    "SOURCE_KEYS": (_METADATA, "source_keys"),
     # On a message that joined a running turn: the client's id for it (runs/steering.py).
     "STEER_ID": (_METADATA, "steer_id"),
     # On a user-role message the agent wrote into the history itself, such as the
