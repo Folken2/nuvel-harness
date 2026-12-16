@@ -12,17 +12,21 @@ A product's start-up reads its settings and calls these, then adds what is its o
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from google.adk.artifacts import BaseArtifactService
 from google.adk.cli.fast_api import get_fast_api_app
 from google.adk.cli.service_registry import get_service_registry
 from google.adk.sessions import BaseSessionService, DatabaseSessionService, InMemorySessionService
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from .erasure import AgentDataEraser
@@ -33,6 +37,12 @@ from .traces.options import TraceOptions
 from .traces.sql_store import SqlTraceStore
 from .traces.store import TraceStore
 from .traces.tracing import Tracing, current_tracing, use_tracing
+
+logger = logging.getLogger(__name__)
+
+# A health check answers within this, so a stalled database reads as down, not as a
+# check that never returns (a platform's own probe gives up sooner or later).
+HEALTH_TIMEOUT_SECONDS = 3.0
 
 __all__ = ["Service", "ServiceOptions", "Stores", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
 
@@ -224,13 +234,42 @@ def create_service(
         # ADK has made the process's tracer provider by now.
         tracing.attach()
 
+    # The resume reader's store: the health check pings its engine, so it opens no pool
+    # of its own.
+    run_sessions = stores.run_sessions()
+
+    # ADK's app has a /health of its own that checks nothing, and the first route that
+    # matches wins, so without this the one below is never reached.
+    app.router.routes[:] = [
+        route for route in app.router.routes if getattr(route, "path", None) != "/health"
+    ]
+
     @app.get("/health")
     async def health():  # no return type: FastAPI would make it a response model
+        # Ok only while the session database answers: without it no run can start or be
+        # saved. The reason goes to the log, never to the caller.
+        if not await database_answers(run_sessions):
+            return JSONResponse({"status": "down", "database": "down"}, status_code=503)
         return {"status": "ok"}
 
     runs = RunRegistry(max_live_runs=options.max_live_runs)
-    add_run_routes(app, runs, stores.run_sessions(), tasks(runs), options.safe_to_repeat)
+    add_run_routes(app, runs, run_sessions, tasks(runs), options.safe_to_repeat)
     return Service(app, runs, tracing)
+
+
+async def database_answers(sessions: BaseSessionService) -> bool:
+    """Whether the session database answers ``select 1`` within the health timeout.
+    Sessions in memory have no database, so they always answer."""
+    if not isinstance(sessions, DatabaseSessionService):
+        return True
+    try:
+        async with asyncio.timeout(HEALTH_TIMEOUT_SECONDS):
+            async with sessions.db_engine.connect() as connection:
+                await connection.execute(text("select 1"))
+    except Exception as error:  # noqa: BLE001: any failure means down
+        logger.warning("health: the session database didn't answer (%s)", type(error).__name__)
+        return False
+    return True
 
 
 def add_erasure_routes(app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser) -> None:

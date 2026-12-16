@@ -16,9 +16,14 @@ settings and passes them in.
 ### `service`
 
 - **`create_service`** builds ADK's own API server (`get_fast_api_app`, with ADK's web UI
-  and A2A off) over the stores it is given, adds `GET /health` (`{"status": "ok"}`) and the
+  and A2A off) over the stores it is given, adds `GET /health` and the
   run routes (see [runs](runs.md)), and returns `Service(app, runs)`: the FastAPI app and
   its `RunRegistry`.
+- **`/health` answers 200 `{"status": "ok"}` only while the session database answers** a
+  `select 1` within `HEALTH_TIMEOUT_SECONDS` (3 s), on the resume reader's engine, so it opens
+  no pool of its own. Otherwise 503 `{"status": "down", "database": "down"}`, with the
+  exception's type in the log and nothing about it in the answer. Sessions in memory always
+  answer. ADK's own `/health`, which checks nothing, is taken off the app.
 - **Sessions in a database make runs durable.** With `Stores.session_uri` set, ADK saves
   every completed event, which is what a resume after a restart rebuilds from. With it
   `None`, sessions are in memory and nothing can be resumed.

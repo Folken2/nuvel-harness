@@ -15,6 +15,15 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A steering message is stored after the event it follows.** It was stamped one
+  microsecond after that event, which a float can't hold exactly: about one time in twenty,
+  a store that keeps microseconds (ADK's on Postgres) rounded both to the same one and read
+  them back in either order. The step is now two microseconds.
+- **`/health` says whether the session database answers.** ADK's app registers a `/health`
+  of its own that answers 200 whatever happens, and it matched first, so the harness's was
+  never reached. `create_service` now takes ADK's off. The harness's answers 503
+  `{"status": "down", "database": "down"}` when the session database doesn't answer
+  `select 1` within `HEALTH_TIMEOUT_SECONDS` (3 s), and logs only the error's type.
 - **A model call that saved files reaches a run's readers once.** ADK's `/run_sse` sends an
   event that has both content and an `artifact_delta` in two halves with the same id, and
   both carried the call's usage and metadata: a reader adding up a run's events counted
@@ -30,6 +39,11 @@ figures below are from it, before and after.
 
 ### Added
 
+- **Sources an answer can cite** (`harness.sources`, `SourcesPlugin`). A product's
+  extractors turn a tool's result into source records; each source gets a number that
+  stays the same for the whole conversation, the model reads the numbers at the start of
+  the result, the client gets the records on the call's event, and a final answer's `[n]`
+  markers are checked against the numbers that exist. See `docs/sources.md`.
 - `benchmarks/history.py`: the benchmark run on each of the last merges to `main`, in one
   run on one machine, as a table and as a page of charts (`--html`). CI builds it on every
   merge and keeps the page as an artifact.

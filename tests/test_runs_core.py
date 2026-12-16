@@ -2,6 +2,8 @@
 state, pinned here."""
 
 import asyncio
+import random
+from datetime import datetime, timezone
 
 import pytest
 from google.adk.events import Event
@@ -9,7 +11,7 @@ from google.genai import types
 
 from harness.runs.loop_guard import Step, repeats, repeats_of_call, steps_of, stopped_at, refusal
 from harness.runs.registry import TASK_SESSION_MARK, RunActive, RunKey, RunNotReserved, RunRegistry, RunStatus, RunsFull
-from harness.runs.steering import Steer
+from harness.runs.steering import Steer, steer_event
 from harness.voice import AudioUsage, UsageTally
 
 KEY: RunKey = ("app", "u1", "s1")
@@ -124,6 +126,20 @@ def test_until_driven_ends_a_run_failed_when_its_start_breaks():
         assert registry.get(KEY) is None
 
     asyncio.run(scenario())
+
+
+def test_a_steer_stays_after_the_event_it_follows_once_both_are_rounded_to_microseconds():
+    # A store that keeps microseconds (ADK's on Postgres) makes a datetime of each
+    # timestamp, and events with the same one come back in no set order. A step of 1e-6
+    # lands on the same microsecond for about one timestamp in twenty around now.
+    def stored(seconds: float) -> datetime:
+        return datetime.fromtimestamp(seconds, timezone.utc)
+
+    rng = random.Random(50)
+    for _ in range(20_000):
+        last = Event(invocation_id=INV, author="model", timestamp=1_796_738_000 + rng.random() * 100_000_000)
+        steered = steer_event(Steer(id="m1", text="hi"), INV, last)
+        assert stored(steered.timestamp) > stored(last.timestamp), last.timestamp
 
 
 # The loop guard.
