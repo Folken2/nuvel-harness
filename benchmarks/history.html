@@ -5,47 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nuvel-harness: what a long turn costs, merge by merge</title>
 <!-- The page benchmarks/history.py fills in: it replaces the DATA mark below. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap">
 <style>
+  /* The nuvel design tokens this page uses: HSL triplets, read as hsl(var(--token)). */
   :root {
     color-scheme: light;
-    --page: #f7f7f6; --surface: #ffffff; --line: #e4e4e2; --grid: #ededeb;
-    --text: #191919; --muted: #666666;
-    --series-1: #257de0; --series-2: #f47230;
+    --background: 153 7% 96%; --card: 153 12% 99.4%; --popover: 153 12% 99.4%;
+    --foreground: 154 8% 7.5%; --muted-foreground: 154 1% 37%; --border: 154 1% 89%;
+    --chart-1: 220 15% 25%; --chart-4: 25 30% 50%;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --page: #111111; --surface: #191919; --line: #2e2e2e; --grid: #262626;
-      --text: #efefef; --muted: #9c9c9c;
-      --series-1: #338ced; --series-2: #e76624;
+      --background: 154 6% 4%; --card: 154 6% 6%; --popover: 154 4% 9.5%;
+      --foreground: 153 5% 94.6%; --muted-foreground: 153 1% 64.5%; --border: 154 2% 15%;
+      --chart-1: 220 15% 85%; --chart-4: 25 35% 65%;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; background: hsl(var(--background)); color: hsl(var(--foreground));
+         font: 14px/1.5 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }
-  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
-  h2 { font-size: 15px; font-weight: 600; margin: 36px 0 10px; }
-  p { margin: 0; color: var(--muted); max-width: 76ch; }
-  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .legend { display: flex; gap: 18px; margin: 20px 0 12px; color: var(--muted); font-size: 13px; }
-  .key { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 8px; position: relative; }
-  .card h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 0; }
-  .now { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .moved { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 8px; }
-  svg { display: block; width: 100%; height: auto; margin-top: 6px; overflow: visible; }
-  svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
-         padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12); max-width: 280px; z-index: 2; }
-  .tip b { font-variant-numeric: tabular-nums; }
-  .tip .what { color: var(--muted); margin-bottom: 4px; }
-  .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
-  table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 7px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
-  th { color: var(--muted); font-weight: 500; white-space: normal; min-width: 96px; vertical-align: bottom; }
-  th:nth-child(-n+2), td:nth-child(-n+2), th:last-child, td:last-child { text-align: left; }
-  td:last-child { white-space: normal; min-width: 240px; }
+  h1 { font-size: 22px; line-height: 28px; font-weight: 500; letter-spacing: -0.015em; margin: 0 0 6px; }
+  h2 { font-size: 17px; line-height: 24px; font-weight: 400; margin: 36px 0 12px; }
+  p { margin: 0; color: hsl(var(--muted-foreground)); max-width: 76ch; }
+  .mono, .now, td, svg text, .tip .value { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 20px 0 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid hsl(var(--border)); border-radius: 999px; font-size: 14px; }
+  .pill svg { width: 20px; height: 8px; margin: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  .card { min-width: 0; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 14px; padding: 14px 16px 10px; position: relative; }
+  .card h3 { font-size: 13px; font-weight: 400; color: hsl(var(--muted-foreground)); margin: 0; }
+  .now { font-size: 26px; line-height: 32px; letter-spacing: -0.015em; margin-top: 2px; }
+  .moved { font-family: "Instrument Sans", system-ui, sans-serif; font-size: 12px; letter-spacing: 0; color: hsl(var(--muted-foreground)); margin-left: 8px; }
+  svg { display: block; width: 100%; height: auto; margin-top: 8px; overflow: visible; }
+  svg text { fill: hsl(var(--muted-foreground)); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; font-size: 12px; min-width: 224px; max-width: 320px; z-index: 2; }
+  .tip .what { display: inline-block; background: hsl(var(--foreground)); color: hsl(var(--background)); border-radius: 6px; padding: 2px 8px; font-weight: 500; margin-bottom: 4px; }
+  .tip .box { background: hsl(var(--popover)); border: 1px solid hsl(var(--border)); border-radius: 8px; padding: 6px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1); }
+  .tip .title { color: hsl(var(--muted-foreground)); padding: 3px 6px 5px; }
+  .tip .row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; }
+  .tip .row svg { width: 3px; height: 14px; margin: 0; flex: none; }
+  .tip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scroll { overflow-x: auto; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid hsl(var(--border)); text-align: right; white-space: nowrap; }
+  td { font-size: 12.5px; }
+  th { color: hsl(var(--muted-foreground)); font-weight: 400; font-size: 12px; white-space: normal; min-width: 96px; vertical-align: bottom; }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td .sha { display: block; font-weight: 500; }
+  td .sub { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; font-family: "Instrument Sans", system-ui, sans-serif; font-size: 12px; color: hsl(var(--muted-foreground)); }
   tr:last-child td { border-bottom: 0; }
 </style>
 </head>
@@ -61,7 +72,10 @@
 <script>
 const DATA = /*DATA*/null;
 const NS = "http://www.w3.org/2000/svg";
-const COLORS = ["var(--series-1)", "var(--series-2)"];
+const COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-4))"];
+// The second line is dashed, so the two read apart without their colours.
+const DASH = [null, "5 4"];
+let charts = 0;
 const el = (tag, attrs = {}, text) => {
   const node = tag === "svg" || attrs.svg ? document.createElementNS(NS, tag) : document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) if (key !== "svg") node.setAttribute(key, value);
@@ -89,7 +103,7 @@ function ticks(low, high) {
 function chart(figure) {
   const commits = DATA.commits;
   const names = DATA.once.includes(figure) ? DATA.assemblies.slice(0, 1) : DATA.assemblies;
-  const series = names.map((name) => ({ name, color: COLORS[DATA.assemblies.indexOf(name)], values: commits.map((c) => c.figures[name]?.[figure] ?? null) }));
+  const series = names.map((name) => ({ name, color: COLORS[DATA.assemblies.indexOf(name)], dash: DASH[DATA.assemblies.indexOf(name)], values: commits.map((c) => c.figures[name]?.[figure] ?? null) }));
   const all = series.flatMap((one) => one.values).filter((value) => value != null);
   const card = el("div", { class: "card" });
   card.append(el("h3", {}, DATA.labels[figure]));
@@ -106,17 +120,26 @@ function chart(figure) {
   const y = (value) => top + (1 - (value - low) / (high - low || 1)) * (H - top - bottom);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": DATA.labels[figure] + ", by commit. The table below has every value." });
   for (const mark of marks) {
-    svg.append(s("line", { x1: left, x2: W - right, y1: y(mark), y2: y(mark), stroke: "var(--grid)" }));
+    svg.append(s("line", { x1: left, x2: W - right, y1: y(mark), y2: y(mark), stroke: "hsl(var(--border))" }));
     svg.append(s("text", { x: left - 8, y: y(mark) + 4, "text-anchor": "end" }, short(mark)));
   }
   svg.append(s("text", { x: left, y: H - 6 }, commits[0].date));
   if (commits.length > 1) svg.append(s("text", { x: W - right, y: H - 6, "text-anchor": "end" }, commits.at(-1).date));
   for (const one of series) {
     const points = one.values.map((value, index) => value == null ? null : [x(index), y(value)]).filter(Boolean);
-    svg.append(s("polyline", { points: points.map((p) => p.join(",")).join(" "), fill: "none", stroke: one.color, "stroke-width": 2, "stroke-linejoin": "round" }));
-    for (const [px, py] of points) svg.append(s("circle", { cx: px, cy: py, r: 3, fill: one.color, stroke: "var(--surface)", "stroke-width": 1.5 }));
+    const path = points.map((p) => p.join(",")).join(" ");
+    if (series.length === 1 && points.length > 1) {
+      // A light fill under a line that has the chart to itself.
+      const id = "fill-" + charts++, fill = s("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+      fill.append(s("stop", { offset: "0%", "stop-color": one.color, "stop-opacity": 0.22 }), s("stop", { offset: "100%", "stop-color": one.color, "stop-opacity": 0.02 }));
+      svg.append(fill, s("polygon", { points: `${points[0][0]},${H - bottom} ${path} ${points.at(-1)[0]},${H - bottom}`, fill: `url(#${id})` }));
+    }
+    const drawn = { points: path, fill: "none", stroke: one.color, "stroke-width": 2, "stroke-linejoin": "round" };
+    if (one.dash) drawn["stroke-dasharray"] = one.dash;
+    svg.append(s("polyline", drawn));
+    if (points.length < 3) for (const [px, py] of points) svg.append(s("circle", { cx: px, cy: py, r: 3, fill: one.color }));
   }
-  const hair = s("line", { y1: top, y2: H - bottom, stroke: "var(--muted)", "stroke-dasharray": "3 3", visibility: "hidden" });
+  const hair = s("line", { y1: top, y2: H - bottom, stroke: "hsl(var(--muted-foreground))", "stroke-opacity": 0.5, visibility: "hidden" });
   const hit = s("rect", { x: left, y: top, width: W - left - right, height: H - top - bottom, fill: "transparent", tabindex: 0 });
   svg.append(hair, hit);
   const tip = el("div", { class: "tip", hidden: "" });
@@ -125,17 +148,19 @@ function chart(figure) {
   const show = (index) => {
     const commit = commits[index];
     hair.setAttribute("x1", x(index)); hair.setAttribute("x2", x(index)); hair.setAttribute("visibility", "visible");
-    tip.replaceChildren(el("div", { class: "what" }, `${commit.sha.slice(0, 7)} · ${commit.date} · ${commit.title}`));
+    const box = el("div", { class: "box" });
+    box.append(el("div", { class: "title" }, commit.title));
     for (const one of series) {
-      const row = el("div");
-      const key = el("span", { class: "key" }); key.style.borderColor = one.color;
-      row.append(key, el("b", {}, number(one.values[index])), document.createTextNode(series.length > 1 ? "  " + one.name : ""));
-      tip.append(row);
+      const row = el("div", { class: "row" }), bar = s("svg", { viewBox: "0 0 3 14", "aria-hidden": "true" });
+      bar.append(s("rect", { width: 3, height: 14, rx: 1.5, fill: one.color }));
+      row.append(bar, el("span", { class: "name" }, one.name), el("span", { class: "value" }, number(one.values[index])));
+      box.append(row);
     }
+    tip.replaceChildren(el("div", { class: "what mono" }, `${commit.sha.slice(0, 7)} · ${commit.date}`), box);
     tip.hidden = false;
-    const box = svg.getBoundingClientRect(), own = card.getBoundingClientRect();
-    const at = box.left - own.left + x(index) / W * box.width;
-    tip.style.top = (box.top - own.top + 4) + "px";
+    const frame = svg.getBoundingClientRect(), own = card.getBoundingClientRect();
+    const at = frame.left - own.left + x(index) / W * frame.width;
+    tip.style.top = (frame.top - own.top + 4) + "px";
     tip.style.left = at > own.width / 2 ? "" : (at + 12) + "px";
     tip.style.right = at > own.width / 2 ? (own.width - at + 12) + "px" : "";
   };
@@ -162,14 +187,16 @@ function table() {
   const names = DATA.assemblies, target = document.getElementById("table");
   const head = el("tr");
   for (const title of ["Commit", "Date", ...DATA.figures.flatMap((figure) => (DATA.once.includes(figure) ? names.slice(0, 1) : names).map((name) =>
-    DATA.labels[figure] + (DATA.once.includes(figure) || names.length === 1 ? "" : ` (${name})`))), "Change"]) head.append(el("th", {}, title));
+    DATA.labels[figure] + (DATA.once.includes(figure) || names.length === 1 ? "" : ` (${name})`)))]) head.append(el("th", {}, title));
   target.append(head);
   for (const commit of [...DATA.commits].reverse()) {
     const row = el("tr");
-    row.append(el("td", {}, commit.sha.slice(0, 7)), el("td", {}, commit.date));
+    // The commit with what it changed as a quieter line under it.
+    const named = el("td", { title: commit.title });
+    named.append(el("span", { class: "sha" }, commit.sha.slice(0, 7)), el("span", { class: "sub" }, commit.title));
+    row.append(named, el("td", {}, commit.date));
     for (const figure of DATA.figures) for (const name of DATA.once.includes(figure) ? names.slice(0, 1) : names)
       row.append(el("td", {}, number(commit.figures[name]?.[figure])));
-    row.append(el("td", {}, commit.title));
     target.append(row);
   }
 }
@@ -181,8 +208,10 @@ if (DATA) {
     `(${day(commits[0].date)} to ${day(commits.at(-1).date)}). Sizes are the same on every machine. Times are one machine's, ` +
     `every commit measured in the same run, so they compare with each other and not with another page. Less is better throughout.`;
   if (DATA.assemblies.length > 1) for (const [index, name] of DATA.assemblies.entries()) {
-    const item = el("span"), key = el("span", { class: "key" });
-    key.style.borderColor = COLORS[index];
+    const item = el("span", { class: "pill" }), key = s("svg", { viewBox: "0 0 20 8", "aria-hidden": "true" });
+    const stroke = { x1: 0, x2: 20, y1: 4, y2: 4, stroke: COLORS[index], "stroke-width": 2 };
+    if (DASH[index]) stroke["stroke-dasharray"] = DASH[index];
+    key.append(s("line", stroke));
     item.append(key, document.createTextNode(name));
     document.getElementById("legend").append(item);
   }
