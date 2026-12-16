@@ -44,7 +44,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest==9.2.0", "pytest-asyncio==1.5.0"]
-lint = ["ruff==0.17.6"]
+lint = ["ruff==0.17.7"]
 # Checks overrides against ADK's own classes (see [tool.pyright]).
 types = ["pyright==1.1.414"]
 
