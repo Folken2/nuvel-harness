@@ -44,7 +44,9 @@ figures below are from it, before and after.
   stays the same for the whole conversation, the model reads the numbers at the start of
   the result, the client gets the records on the call's event, and a final answer's `[n]`
   markers are checked against the numbers that exist. See `docs/sources.md`.
-
+- `benchmarks/history.py`: the benchmark run on each of the last merges to `main`, in one
+  run on one machine, as a table and as a page of charts (`--html`). CI builds it on every
+  merge and keeps the page as an artifact.
 - **The model can see its run's limits.** `RunMeterPlugin` adds one line after each tool
   step with the steps, time and cost the run has used of the limits `RunLimits` enforces,
   so the model can plan to finish within them rather than be paused. The line is last in the
