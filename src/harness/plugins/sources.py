@@ -8,6 +8,12 @@ markers (sources/markers.py) and puts the numbers used and made up under
 ``wire_names.CITATIONS``. It changes the result and the events in place and returns
 nothing, so it may stand anywhere before ``ToolResultLimitPlugin``. ADK callbacks only.
 
+The person's message is read too, by the product's message extractors: the files it brings
+are numbered the same way, their numbers go in one more text part at the message's end,
+and the records go on the run's first event under ``wire_names.MESSAGE_SOURCES``. That
+event also saves the new numbers (its state delta), and ADK appends it before any tool of
+the run starts, so a tool's sources number on from the message's.
+
 Parallel calls share the session's state, so each numbers on from the others' writes;
 ADK saves the last write of the list when it merges their events.
 """
@@ -22,21 +28,57 @@ from google.adk.events import Event
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
+from google.genai import types
 
 from .. import wire_names
-from ..sources.extractors import Extractor, ToolCall, extract
+from ..sources.extractors import Extractor, MessageExtractor, ToolCall, extract, extract_message
 from ..sources.markers import check_markers
 from ..sources.numbers import number, saved_keys
-from ..sources.stamp import CITE_KEY, stamp_result
+from ..sources.stamp import CITE_KEY, stamp_message, stamp_result
 
 logger = logging.getLogger(__name__)
 
 
+class _MessageSources:
+    """What a message's files got, held until the run's first event carries it."""
+
+    def __init__(self, records: list[dict[str, Any]], keys: Optional[list[str]]) -> None:
+        self.records = records
+        self.keys = keys
+
+
 class SourcesPlugin(BasePlugin):
-    def __init__(self, extractors: Sequence[Extractor]) -> None:
+    def __init__(self, extractors: Sequence[Extractor], message_extractors: Sequence[MessageExtractor] = ()) -> None:
         super().__init__(name="sources")
         self._extractors = tuple(extractors)
+        self._message_extractors = tuple(message_extractors)
         self._found: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        self._from_message: dict[str, _MessageSources] = {}
+
+    async def on_user_message_callback(
+        self, *, invocation_context: InvocationContext, user_message: types.Content
+    ) -> Optional[types.Content]:
+        if not self._message_extractors:
+            return None
+        drafts = extract_message(self._message_extractors, user_message)
+        if not drafts:
+            return None
+        try:
+            # Numbered on a copy: the run's first event saves the keys (see the docstring).
+            known = saved_keys(invocation_context.session.state)
+            scratch: dict[str, Any] = {wire_names.SOURCE_KEYS: list(known)}
+            sources = number(scratch, drafts)
+            stamp_message(user_message, sources)
+        except Exception as error:  # noqa: BLE001 - a source never costs the turn
+            logger.warning("sources of a message skipped: %s", type(error).__name__)
+            return None
+        keys = scratch[wire_names.SOURCE_KEYS]
+        self._from_message[invocation_context.invocation_id] = _MessageSources(
+            records=[source.as_wire() for source in sources],
+            keys=keys if len(keys) != len(known) else None,
+        )
+        # In place: a returned message would end the chain here.
+        return None
 
     async def after_tool_callback(
         self, *, tool: BaseTool, tool_args: dict[str, Any], tool_context: ToolContext, result: Any
@@ -63,6 +105,7 @@ class SourcesPlugin(BasePlugin):
     async def on_event_callback(self, *, invocation_context: InvocationContext, event: Event) -> Optional[Event]:
         if event.partial:
             return None
+        self._send_message_sources(invocation_context, event)
         responses = event.get_function_responses()
         if responses:
             self._send_sources(invocation_context, event, {response.id for response in responses if response.id})
@@ -82,10 +125,21 @@ class SourcesPlugin(BasePlugin):
             return
         event.custom_metadata = {**(event.custom_metadata or {}), wire_names.SOURCES: sources}
 
+    def _send_message_sources(self, invocation_context: InvocationContext, event: Event) -> None:
+        held = self._from_message.pop(invocation_context.invocation_id, None)
+        if held is None:
+            return
+        event.custom_metadata = {**(event.custom_metadata or {}), wire_names.MESSAGE_SOURCES: held.records}
+        if held.keys is not None:
+            event.actions.state_delta[wire_names.SOURCE_KEYS] = held.keys
+
     def _check_answer(self, invocation_context: InvocationContext, event: Event) -> None:
         parts = event.content.parts if event.content and event.content.parts else []
         text = "".join(part.text for part in parts if part.text and not part.thought)
-        check = check_markers(text, known=len(saved_keys(invocation_context.session.state)))
+        # An answer that is the run's first event saves the message's numbers itself.
+        keys = event.actions.state_delta.get(wire_names.SOURCE_KEYS)
+        known = len(keys) if isinstance(keys, list) else len(saved_keys(invocation_context.session.state))
+        check = check_markers(text, known=known)
         if not check.used and not check.invented:
             return
         if check.invented:
@@ -95,7 +149,9 @@ class SourcesPlugin(BasePlugin):
 
     async def after_run_callback(self, *, invocation_context: InvocationContext) -> None:
         self._found.pop(invocation_context.invocation_id, None)
+        self._from_message.pop(invocation_context.invocation_id, None)
 
     async def on_run_error_callback(self, *, invocation_context: InvocationContext, error: Exception) -> None:
         # A run that fails skips after_run_callback.
         self._found.pop(invocation_context.invocation_id, None)
+        self._from_message.pop(invocation_context.invocation_id, None)

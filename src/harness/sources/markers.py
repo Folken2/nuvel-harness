@@ -1,4 +1,5 @@
-"""The citation marker an answer writes: ``[n]`` after the claim, several as ``[1][3]``.
+"""The citation marker an answer writes: ``[n]`` after the claim, several as ``[1][3]``,
+and ``[n p.12]`` for the page of a document it read the claim on.
 
 A marker is read in prose only, wherever it stands (after a space, a word, a figure, or
 in a language written without spaces): not inside code (fenced or inline), not as a
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 
 _FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
 _TICKS = re.compile(r"`+")
-_MARKER = re.compile(r"(?<![\\!])\[(\d{1,4})\](?!\()")
+_MARKER = re.compile(r"(?<![\\!])\[(\d{1,4})(?: p\. ?(\d{1,5}))?\](?!\()")
 _PARAGRAPH_BREAK = re.compile(r"(\n[ \t]*\n)")
 _DEFINITION = re.compile(r"^ {0,3}\[\d{1,4}\]:", re.MULTILINE)
 
@@ -80,7 +81,8 @@ def _paragraph_without_code_spans(text: str) -> str:
 
 
 def find_markers(text: str) -> list[int]:
-    """The numbers the text cites, in order, repeats included."""
+    """The numbers the text cites, in order, repeats included. A marker's page
+    (``[2 p.14]``) is the client's to read: it doesn't change the number."""
     prose = _without_code_spans(_without_fences(text))
     prose = _DEFINITION.sub(lambda match: " " * len(match.group(0)), prose)
     numbers: list[int] = []

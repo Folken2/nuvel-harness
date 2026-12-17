@@ -21,6 +21,7 @@ __all__ = [
     "COST_USD",
     "INTERRUPTED",
     "MESSAGE_ID",
+    "MESSAGE_SOURCES",
     "PAUSED",
     "REGENERATE",
     "RESPONSE_ID",
@@ -67,6 +68,8 @@ _NAMES: dict[str, tuple[str, str]] = {
     # plugins/sources.py). In the session's state: every source's key, in number order,
     # under a name with a colon, which ADK's state schema check leaves to its owner.
     "SOURCES": (_METADATA, "sources"),
+    # On the first event of a run: the sources the person's message brought (its files).
+    "MESSAGE_SOURCES": (_METADATA, "message_sources"),
     "CITATIONS": (_METADATA, "citations"),
     "SOURCE_KEYS": (_STATE, "source_keys"),
     # On a message that joined a running turn: the client's id for it (runs/steering.py).
