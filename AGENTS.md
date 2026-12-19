@@ -26,6 +26,10 @@ layout, which a real product sets at its own start.
 - A change meant to make a run faster or smaller also runs
   `.venv/bin/python benchmarks/check.py --against main --markdown`, which measures `main`
   on the same machine and compares the loop's time too. Its table goes in the PR.
+- Whether an agent does its job as well with the harness around it is a different
+  question, and a paid one: `benchmarks/tau_bench/` runs a public benchmark with and
+  without the harness, by hand (its README has the setup). Run it for a change to what the
+  model is sent or which tools it has; it is never part of the tests.
 
 ## Rules
 
