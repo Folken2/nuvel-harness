@@ -66,7 +66,7 @@ cost). Each arm's conversations are saved under `$TAU2_DATA_DIR/simulations/harn
 - **With `--judge-model` or `--user-model` the scores are yours.** They compare between
   arms of the same run, not with the leaderboard, which fixes both models.
 - **Cost for the ADK arms is LiteLLM's list price** for the tokens the provider reported,
-  the cached part at its cached price; `n/a` when LiteLLM has no price for the model.
+  the cached part at its cached price; `n/a` when LiteLLM has no price for the model yet.
   tau-bench prices its own agent from the provider's response. Compare tokens first.
 - **A model call isn't an agent message.** A reply with two tool calls is one model call
   and reaches tau-bench as two messages, one call each.
@@ -75,8 +75,9 @@ cost). Each arm's conversations are saved under `$TAU2_DATA_DIR/simulations/harn
 
 `assemblies.py` holds both agents. The harness arm has what acts on a conversation with
 tools: the plan (`todo_list` and the plan field on the agent's tools), `ask_person`, the
-repair of bad replies, the loop guard, the run's limits and meter, the progress reminder
-and compaction. A question asked with `ask_person` reaches the simulated person as the
+repair of bad replies, the loop guard, the run's limits and meter, the progress reminder,
+compaction and the prompt cache (ADK's own switch, turned on as a product would: it changes
+what a call costs, never what is sent, and tau-bench's own agent reports no cached tokens). A question asked with `ask_person` reaches the simulated person as the
 agent's message, with its options, and their next message is its answer.
 
 Left out, because tau-bench gives them nothing to work on: approval (the benchmark's own

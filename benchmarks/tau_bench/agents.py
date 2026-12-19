@@ -81,6 +81,9 @@ def _cost(model: str, usage: Usage) -> Optional[float]:
         names.append(names[-1].split("/", 1)[1])
     for name in names:
         try:
+            # A model listed with no price yet is one without a price.
+            if sum(litellm.cost_per_token(model=name, prompt_tokens=1000, completion_tokens=1000)) <= 0:
+                continue
             sent, written = litellm.cost_per_token(
                 model=name,
                 prompt_tokens=usage.prompt_tokens,

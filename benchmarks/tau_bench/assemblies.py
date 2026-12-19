@@ -5,7 +5,8 @@ their scores is what the harness puts around the loop.
 
 The harness's side is what acts on a conversation with tools: the plan, the question for
 the person, the repair of bad replies, the loop guard, the run's limits and its meter, the
-progress reminder and compaction. Left out, because the benchmark has nothing for them to
+progress reminder, compaction and the prompt cache (ADK's own switch, which the harness's
+stable prompt prefix is built for; it changes what a call costs, never what is sent). Left out, because the benchmark has nothing for them to
 work on:
 
 - approval: the benchmark's own policy is the thing being tested, and nobody is there to
@@ -54,7 +55,14 @@ def _name_the_product() -> None:
 
 _name_the_product()
 
-from harness.context import CompactionSettings, ReminderSettings, WindowSettings, events_compaction  # noqa: E402
+from harness.context import (  # noqa: E402
+    CompactionSettings,
+    PromptCacheSettings,
+    ReminderSettings,
+    WindowSettings,
+    events_compaction,
+    prompt_cache,
+)
 from harness.plugins import (  # noqa: E402
     BadRepliesPlugin,
     CacheUsagePlugin,
@@ -81,6 +89,7 @@ COMPACTION = CompactionSettings(interval=8, overlap=2, token_threshold=60_000, r
 WINDOW = WindowSettings(fraction=0.5, ceiling=200_000, floor=32_000)
 WINDOW_TOKENS = 200_000
 LOOPS = LoopSettings(note_at=3, stop_at=5)
+CACHE = PromptCacheSettings(min_tokens=1024, ttl_seconds=300)
 MAX_SECONDS = 600
 MAX_COST_USD = 5.0
 MAX_STEPS = 60
@@ -128,6 +137,7 @@ def with_harness(model: Callable[[], BaseLlm], instruction: str) -> Build:
                 RunMeterPlugin(limits, MeterSettings(show=frozenset({"steps"}))),
             ],
             events_compaction_config=events_compaction(COMPACTION, model, plan_tool="todo_list"),
+            context_cache_config=prompt_cache.prompt_cache(CACHE),
             # ask_person pauses the run; its answer resumes the same one.
             resumability_config=ResumabilityConfig(is_resumable=True),
         )

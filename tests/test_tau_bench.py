@@ -230,7 +230,10 @@ def test_a_question_to_the_person_is_a_reply_and_the_next_message_its_answer():
 
 
 def _simulation(reward: float, termination: str = "user_stop", calls: int = 2) -> dict:
-    message = {"usage": {"prompt_tokens": 1000, "completion_tokens": 50, "model_calls": calls}, "cost": 0.01}
+    message = {
+        "usage": {"prompt_tokens": 1000, "cached_tokens": 600, "completion_tokens": 50, "model_calls": calls},
+        "cost": 0.01,
+    }
     return {"reward": reward, "termination": termination, "messages": [message, message]}
 
 
@@ -239,6 +242,7 @@ def test_the_summary_counts_passes_errors_and_what_a_simulation_used():
     assert (figures["simulations"], figures["passed"], figures["errors"]) == (4, 2, 1)
     assert figures["pass_rate"] == 0.5
     assert (figures["agent_messages"], figures["model_calls"], figures["prompt_tokens"]) == (2, 4, 2000)
+    assert figures["cached_tokens"] == 1200
     assert figures["cost"] == pytest.approx(0.02)
 
 

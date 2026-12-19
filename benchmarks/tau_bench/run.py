@@ -41,6 +41,7 @@ ROWS = (
     ("agent_messages", "Agent messages per simulation"),
     ("model_calls", "Model calls per simulation"),
     ("prompt_tokens", "Prompt tokens per simulation"),
+    ("cached_tokens", "of which read from the prompt cache"),
     ("completion_tokens", "Completion tokens per simulation"),
     ("cost", "Agent cost per simulation, USD"),
 )
@@ -61,7 +62,7 @@ def summary(simulations: list[dict[str, Any]]) -> dict[str, Any]:
         "errors": sum(simulation["termination"] not in ("user_stop", "agent_stop") for simulation in simulations),
     }
     figures["pass_rate"] = figures["passed"] / count if count else 0.0
-    totals = {"agent_messages": 0, "model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+    totals = {"agent_messages": 0, "model_calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0}
     cost, priced = 0.0, False
     for simulation in simulations:
         for message in simulation["messages"]:
@@ -70,6 +71,7 @@ def summary(simulations: list[dict[str, Any]]) -> dict[str, Any]:
             # tau-bench's own agent makes one model call per message and doesn't count them.
             totals["model_calls"] += usage.get("model_calls", 1 if usage else 0)
             totals["prompt_tokens"] += usage.get("prompt_tokens", 0)
+            totals["cached_tokens"] += usage.get("cached_tokens", 0)
             totals["completion_tokens"] += usage.get("completion_tokens", 0)
             if message.get("cost") is not None:
                 cost, priced = cost + message["cost"], True
