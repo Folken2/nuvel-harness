@@ -127,7 +127,10 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
 ## What it costs
 
 - **Memory, one process.** The registry is a dict in memory. Every frame of a run is held
-  while it runs and for 600 seconds after it ends. A restart loses the frames but not the
+  while it runs and for 600 seconds after it ends. Once a run has ended its frames are packed
+  whenever nobody is reading them, which takes a streamed reply to a few percent of its size
+  and loses nothing. Each run logs a `run ended` line with its bytes and what they packed to.
+  A restart loses the frames but not the
   completed steps, which ADK keeps in the session store. A second instance would neither see
   nor stop another's runs: run one instance per deployment.
 - **No storage of its own.** The registry and the board write nothing. A resume reads the

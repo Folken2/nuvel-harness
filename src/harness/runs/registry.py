@@ -7,7 +7,8 @@ what changes: route by session, or move the frames to a shared bus.
 
 Memory only: a restart loses the frames, though not the completed steps, which ADK
 keeps in the session store and ./resume.py rebuilds a run from. A finished run stays for FINISHED_KEPT_SECONDS so a person
-who reopens the page just after it ended, and the web app's save, can still read it.
+who reopens the page just after it ended, and the web app's save, can still read it. Its
+frames are held packed meanwhile (./packed_frames.py), except while somebody reads them.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 
+from .packed_frames import frame_bytes, pack_frames, unpack_frames
 from .steering import RunInbox, Steer, steer_frame
 
 # How a background task's session is named after its parent's (./tasks.py builds them).
@@ -69,8 +71,12 @@ class Run:
     status: RunStatus = RunStatus.RESERVED
     started_at: float = field(default_factory=time.time)
     ended_at: float | None = None
-    frames: list[str] = field(default_factory=list)
     stop_requested: asyncio.Event = field(default_factory=asyncio.Event)
+    # One of the two holds the frames: the list while the run is live or being read, the
+    # packed bytes once it has ended and nobody reads it.
+    _frames: list[str] = field(default_factory=list)
+    _packed: bytes | None = None
+    _readers: int = 0
     _changed: asyncio.Event = field(default_factory=asyncio.Event)
     _when_ended: list[Callable[[], None]] = field(default_factory=list)
     # What the person sent to this run while it works (./steering.py).
@@ -82,9 +88,29 @@ class Run:
     def _took(self, steer: Steer) -> None:
         self.add_frame(steer_frame(steer))
 
+    @property
+    def frames(self) -> list[str]:
+        """Every frame so far, in order. Of an ended run, a copy."""
+        return self._frames if self._packed is None else unpack_frames(self._packed)
+
     def add_frame(self, frame: str) -> None:
-        self.frames.append(frame)
+        self._unpack()
+        self._frames.append(frame)
         self._wake()
+        self._pack_when_idle()
+
+    def erase_frames(self) -> None:
+        """Drops what the run produced, from under anyone still reading it too."""
+        self._frames.clear()
+        self._packed = None
+
+    def _unpack(self) -> None:
+        if self._packed is not None:
+            self._frames, self._packed = unpack_frames(self._packed), None
+
+    def _pack_when_idle(self) -> None:
+        if not self.status.active and not self._readers and self._frames:
+            self._packed, self._frames = pack_frames(self._frames), []
 
     def end(self, status: RunStatus) -> None:
         if not self.status.active:
@@ -93,6 +119,15 @@ class Run:
         self.ended_at = time.time()
         self.inbox.close()
         self._wake()
+        count, held = len(self._frames), frame_bytes(self._frames)
+        self._pack_when_idle()
+        logger.info(
+            "run ended: %s, %d frames, %d bytes, %s",
+            self.status.value,
+            count,
+            held,
+            "being read" if self._packed is None else f"{len(self._packed)} packed",
+        )
         when_ended, self._when_ended = self._when_ended, []
         for callback in when_ended:
             callback()
@@ -111,17 +146,23 @@ class Run:
     async def frames_from(self, after: int) -> AsyncIterator[str]:
         """Every frame past `after`, live until the run ends. Reading changes nothing."""
         index = max(after, 0)
-        while True:
-            changed = self._changed
-            while index < len(self.frames):
-                yield self.frames[index]
-                index += 1
-            if not self.status.active:
-                return
-            try:
-                await asyncio.wait_for(changed.wait(), KEEPALIVE_SECONDS)
-            except TimeoutError:
-                yield KEEPALIVE_FRAME
+        self._readers += 1
+        self._unpack()
+        try:
+            while True:
+                changed = self._changed
+                while index < len(self._frames):
+                    yield self._frames[index]
+                    index += 1
+                if not self.status.active:
+                    return
+                try:
+                    await asyncio.wait_for(changed.wait(), KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    yield KEEPALIVE_FRAME
+        finally:
+            self._readers -= 1
+            self._pack_when_idle()
 
 
 def _of_session(key_session: str, session: str | None) -> bool:
@@ -234,7 +275,7 @@ class RunRegistry:
 
     def _drop(self, key: RunKey, run: Run) -> None:
         # A viewer still reading holds the run, so its frames go too, not only the entry.
-        run.frames.clear()
+        run.erase_frames()
         self.forget(key, run)
 
     def _forget_lapsed(self) -> None:
