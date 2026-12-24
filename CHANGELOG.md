@@ -15,6 +15,9 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A retry whose wait reached `max_wait` is made.** The random spread went on after the cap,
+  so about half of such waits came out longer than the most allowed and the call was given up.
+
 - **A call lost on the way to the harness no longer ends the turn.** Behind the tool gateway,
   a model that calls a loaded tool by its own name is calling a tool the request doesn't
   declare. Some providers drop such a call, so the reply is empty, or pass it on as text, and
@@ -52,9 +55,11 @@ figures below are from it, before and after.
   (`may_collect`): they don't pass the approval gate.
 - **A tool call written out as text is asked for again**, not left as the answer
   (`BadRepliesPlugin`, [docs/replies.md](docs/replies.md)).
-- **A benchmark on business tasks with real models** (`benchmarks/business/`): thirteen tasks
-  over a made-up company's apps, each with one right answer, measuring tasks passed, time to
-  first token, task time, prompt size, cache reads and cost.
+- **A benchmark on business tasks** (`benchmarks/business/`): thirteen tasks over a made-up
+  company's apps, each with one right answer. `scripted.py` does them with no model to pay,
+  through real HTTP to a stand-in provider: prompt and billed tokens, records out of the model's
+  sight, and which of a provider's faults a run gets over. `benchmarks/check.py` and CI compare
+  it with a committed baseline. `run.py` asks real models, by hand.
 
 - **Sources an answer can cite** (`harness.sources`, `SourcesPlugin`). A product's
   extractors turn a tool's result into source records; each source gets a number that

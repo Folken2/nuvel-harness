@@ -18,11 +18,17 @@ layout, which a real product sets at its own start.
 - Overrides of ADK's classes are checked with
   `.venv/bin/pip install -e '.[types]' && .venv/bin/pyright --pythonpath .venv/bin/python`
   (CI job "ADK overrides"). It fails if it can't import ADK, rather than checking nothing.
-- After a change to the harness, run `.venv/bin/python benchmarks/check.py` (a scripted
-  long conversation, no paid model, about fifteen seconds). It fails when a prompt, the
-  billed tokens or a streamed chunk is no longer the size `benchmarks/baseline.json` says,
-  larger or smaller. A meant change is recorded with `--update` and committed with it, so
-  the diff shows what the change costs. CI runs the same check.
+- After a change to the harness, run `.venv/bin/python benchmarks/check.py` (no paid model,
+  about a minute): a scripted long conversation, thirteen office tasks at two sizes and a
+  set of provider faults. It fails when a size is no longer what the committed baselines say,
+  larger or smaller, when a task no longer comes out right, or when a run no longer gets over a
+  fault. A meant change is recorded with `--update` and committed with it, so the diff shows
+  what the change costs. CI runs the same check.
+- **Measure with a script first.** What is sent, billed, cached, still in sight of the model,
+  or survived is a fact a scripted model shows, the same at every run: put it in
+  `benchmarks/business/` (`plans.py`, `faults.py`) or `long_turn.py`. A fault seen with a real
+  model becomes a case in `faults.py`. Only how well a model judges needs a real one
+  (`benchmarks/business/run.py`): it costs money, so run it by hand, when asked, with `--budget`.
 - A change meant to make a run faster or smaller also runs
   `.venv/bin/python benchmarks/check.py --against main --markdown`, which measures `main`
   on the same machine and compares the loop's time too. Its table goes in the PR.

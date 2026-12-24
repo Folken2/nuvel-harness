@@ -1,4 +1,4 @@
-"""Whether a change made a long turn cost more: the benchmark against what it measured before.
+"""Whether a change made the harness cost more or do less: the benchmarks against before.
 
 Run from the repository root, after any change to the harness:
 
@@ -7,7 +7,12 @@ Run from the repository root, after any change to the harness:
     .venv/bin/python benchmarks/check.py --against main   # against another commit, measured here
     .venv/bin/python benchmarks/check.py --markdown       # the table, for a pull request
 
-``long_turn.py`` measures two kinds of figure, and they are checked differently.
+Two benchmarks, neither with a model to pay. ``long_turn.py`` is one long conversation.
+``business/scripted.py`` is a set of office tasks and of provider faults: whether each task
+still comes out right, what it sends and bills, how many of the records it rests on the model
+can still see, and which faults a run gets over.
+
+They measure two kinds of figure, and they are checked differently.
 
 Sizes (prompt tokens, billed input tokens, the largest prompt, the bytes of a streamed
 chunk) come out the same on every machine and with every supported version of the
@@ -39,9 +44,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "business"))
+
+import figures as business  # noqa: E402
+
 ROOT = HERE.parent
 BASELINE = HERE / "baseline.json"
 BENCHMARK = HERE / "long_turn.py"
+BUSINESS = HERE / "business" / "scripted.py"
+BUSINESS_BASELINE = HERE / "business" / "baseline.json"
 
 # What makes it the same conversation: if one of these differs, nothing else compares.
 WORK = ("model_calls", "summaries", "stream_chunks")
@@ -257,6 +268,21 @@ def measured(package: Path, repeats: int) -> Figures:
         return json.loads(out.read_text(encoding="utf-8"))
 
 
+def business_measured(package: Path) -> Figures:
+    """What the scripted business tasks measure of the package in ``package``."""
+    path = os.pathsep.join(part for part in (str(package), os.environ.get("PYTHONPATH", "")) if part)
+    with tempfile.TemporaryDirectory() as scratch:
+        out = Path(scratch) / "figures.json"
+        ran = subprocess.run(
+            [sys.executable, str(BUSINESS), "--json", str(out)],
+            cwd=ROOT, env={**os.environ, "PYTHONPATH": path, "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True, text=True,
+        )
+        if ran.returncode != 0 or not out.is_file():
+            last = (ran.stderr.strip().splitlines() or ["it wrote no figures"])[-1]
+            raise CannotCompare(f"the business tasks didn't run on {package}: {last}")
+        return json.loads(out.read_text(encoding="utf-8"))
+
+
 def package_at(commit: str, into: Path) -> Path:
     """That commit's ``src``, unpacked under ``into``."""
     archive = subprocess.run(["git", "archive", "--format=tar", commit, "src"], cwd=ROOT, capture_output=True)
@@ -313,20 +339,30 @@ def main(argv: Optional[list[str]] = None) -> int:
             rows = compared(before, now, args.margin / 100, args.time_margin / 100)
             print(rendered(rows, args.against, args.markdown, args.all))
             found = problems(rows, recorded=False)
+            with tempfile.TemporaryDirectory() as scratch:
+                earlier = business_measured(package_at(args.against, Path(scratch)))
+            tasks = business_measured(ROOT / "src")
+            print(f"\n{args.against}:\n\n{business.rendered(earlier)}\n\nNow:")
+            found += business.differences(earlier, tasks, args.margin / 100, recorded=False)
         else:
-            now = measured(ROOT / "src", args.repeats or 1)
+            now, tasks = measured(ROOT / "src", args.repeats or 1), business_measured(ROOT / "src")
             if args.update:
-                earlier: Figures = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
+                earlier = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
                 BASELINE.write_text(json.dumps(recorded_part(now), indent=2) + "\n", encoding="utf-8")
                 print(rendered(compared(earlier, now, args.margin / 100, None), "Baseline", args.markdown, args.all))
-                print(f"\nRecorded in {BASELINE.relative_to(ROOT)}: commit it with the change.")
+                BUSINESS_BASELINE.write_text(json.dumps(tasks, indent=1) + "\n", encoding="utf-8")
+                print(f"\n{business.rendered(tasks)}")
+                print(f"\nRecorded in {BUSINESS_BASELINE.relative_to(ROOT)} and {BASELINE.relative_to(ROOT)}: commit them with the change.")
                 return 0
-            if not BASELINE.is_file():
-                raise CannotCompare(f"there is no {BASELINE.relative_to(ROOT)}: record one with --update")
+            for baseline in (BASELINE, BUSINESS_BASELINE):
+                if not baseline.is_file():
+                    raise CannotCompare(f"there is no {baseline.relative_to(ROOT)}: record one with --update")
             before = json.loads(BASELINE.read_text(encoding="utf-8"))
             rows = compared(before, now, args.margin / 100, None)
             print(rendered(rows, "Baseline", args.markdown, args.all))
             found = problems(rows, recorded=True)
+            found += business.differences(json.loads(BUSINESS_BASELINE.read_text(encoding="utf-8")), tasks, args.margin / 100, recorded=True)
+        print(f"\n{business.rendered(tasks)}")
     except CannotCompare as error:
         print(f"Can't compare: {error}", file=sys.stderr)
         return 2

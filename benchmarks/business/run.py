@@ -17,7 +17,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -27,15 +27,16 @@ from google.genai import types  # noqa: E402
 
 from apps import app_tools  # noqa: E402
 from arms import ARMS, MAX_STEPS, Wire  # noqa: E402
-from company import company  # noqa: E402
+from company import Company, company  # noqa: E402
 from tasks import TASKS, Task, score  # noqa: E402
 
 GIVE_UP_SECONDS = 600
 
 
-async def one(model: str, arm: str, task: Task, seed: int, scale: int = 1) -> dict[str, Any]:
-    """One task on one arm: the figures of its conversation, and whether it was passed."""
-    records, wire = company(seed, scale), Wire()
+async def one(model: str, arm: str, task: Task, seed: int, scale: int = 1, records: Optional[Company] = None) -> dict[str, Any]:
+    """One task on one arm: the figures of its conversation, and whether it was passed.
+    ``records`` is the company to work on, where the caller made it."""
+    records, wire = records or company(seed, scale), Wire()
     app = ARMS[arm](model, wire, app_tools(records))
     runner = InMemoryRunner(app=app)
     session = await runner.session_service.create_session(app_name=app.name, user_id="person")

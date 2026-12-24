@@ -5,6 +5,62 @@ harness change? Thirteen tasks over a made-up company's apps, each with one righ
 is overdue by region, which vendor bills to hold, what to reorder, who gets a reminder. The
 script checks the final figures and every write exactly; no model judges another.
 
+It is measured in two ways, the free one first.
+
+## Scripted: no model to pay
+
+```bash
+.venv/bin/python benchmarks/business/scripted.py   # the tables below, about a minute
+.venv/bin/python benchmarks/check.py               # the same against baseline.json; CI runs it
+```
+
+A plan stands in for the model (`plans.py`), behind a provider on this machine that speaks the
+router's API (`provider.py`). ADK, LiteLLM and the harness run whole, over HTTP, and every
+figure is the same at every run. No request can leave the machine: the script puts its own
+address and a made-up key in place of the router's.
+
+Two plans do each task. `reading` reads every page the task needs, as an agent with list tools
+does. `querying` collects the same lists with `harness.tables` and answers with SQL, so its
+answers show the tools give the right figures. All thirteen tasks together:
+
+| Scale 4 | Plain ADK | Harness | Harness with tables |
+| --- | ---: | ---: | ---: |
+| Right answers | 13/13 | 13/13 | 13/13 |
+| Records out of sight at the answer | 0 | 7,315 | 0 |
+| Tasks answered that way | 0 | 7 | 0 |
+| Model calls | 171 | 205 | 89 |
+| Prompt tokens sent | 33,666,308 | 13,213,957 | 430,839 |
+| Input tokens billed, with a prompt cache | 33,666,308 | 4,269,515 | 170,498 |
+| Largest single prompt, in tokens | 621,277 | 165,369 | 18,058 |
+
+*Records out of sight* is the line that says most about quality without a model. The harness
+masks older results to keep a prompt small, so by the time a long list was read, most of it is
+gone. The plan's arithmetic is taken as perfect, so it still answers right; a real model can't add
+up what it no longer sees. That is where real models failed below. Plain ADK keeps it all, in
+prompts no small model has room for, and is measured as it comes, with no prompt cache.
+
+`faults.py` makes the provider fail on cue:
+
+| What the provider does | Plain ADK | Harness |
+| --- | --- | --- |
+| a rate limit (429), once | fails | finishes |
+| overloaded (503), twice or three times | fails | finishes |
+| the prompt outgrows the model's window | fails | finishes |
+| hangs up before the first word | fails | finishes |
+| an empty reply, once or three times | fails | finishes |
+| a call cut at the output limit | fails | finishes |
+| numbers sent as text | finishes | finishes |
+| a call of an undeclared tool dropped, or passed on as text | finishes | finishes |
+| the same, dropped after some words | finishes | **fails** |
+
+Plain ADK declares every tool, so it has no undeclared one to call. A fault met with a real model
+belongs in this file: it costs money to see once, and nothing to keep fixed.
+
+What this can't say is how well a model judges: which rule applies, when to stop. That takes a
+real one.
+
+## On real models
+
 It calls paid models, so it is run by hand, never in CI:
 
 ```bash
@@ -26,7 +82,7 @@ The apps answer as MCP servers do: pages of 25 to 50, three ways of paging, 150 
 tools nobody needs beside the ones that matter. Each trial has another seed's company.
 `--scale 4` has four times the invoices, tickets and orders.
 
-## Results
+### Results
 
 December 2026. "Before" is the harness as it was; "now" has the tables, the later run meter and
 the recovery of lost calls.
@@ -76,7 +132,7 @@ and the time did.
 | Held-out tasks (seed 1) | 6/6, 0.316 USD a task | 5/6, 0.088 USD a task |
 | Whole task, s, median (held-out) | 20.8 | 22.8 |
 
-## Read them with care
+### Read them with care
 
 - **The samples are small.** Haiku's gain in tasks passed on the held-out set and at scale 4 is
   large enough to believe. DeepSeek's (29 to 30, 11 to 13) is not, and nor is any difference of a
@@ -90,7 +146,7 @@ and the time did.
 - `sla-credits` on seed 1 has a ticket opened exactly 90 days ago, which "in the last 90 days"
   can be read either way. It is scored one way, and cost Haiku one run.
 
-## What still fails
+### What still fails
 
 - **Rules read too widely.** `top-debtors` asks what accounts owe; the policy leaves disputed
   invoices out of reminders, and Haiku leaves them out of the debt too, in about half its runs.

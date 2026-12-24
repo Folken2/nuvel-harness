@@ -1,0 +1,730 @@
+{
+ "overdue-by-region, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 10,
+  "prompt_tokens": 544147,
+  "billed_input_tokens": 544147,
+  "largest_prompt": 98068,
+  "records_out_of_sight": 0
+ },
+ "overdue-by-region, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 13,
+  "prompt_tokens": 380813,
+  "billed_input_tokens": 120020,
+  "largest_prompt": 69047,
+  "records_out_of_sight": 0
+ },
+ "overdue-by-region, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 27082,
+  "billed_input_tokens": 11822,
+  "largest_prompt": 5044,
+  "records_out_of_sight": 0
+ },
+ "top-debtors, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 10,
+  "prompt_tokens": 515026,
+  "billed_input_tokens": 515026,
+  "largest_prompt": 93907,
+  "records_out_of_sight": 0
+ },
+ "top-debtors, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 13,
+  "prompt_tokens": 358989,
+  "billed_input_tokens": 114276,
+  "largest_prompt": 65948,
+  "records_out_of_sight": 0
+ },
+ "top-debtors, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 26523,
+  "billed_input_tokens": 11479,
+  "largest_prompt": 4792,
+  "records_out_of_sight": 0
+ },
+ "enterprise-backlog, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 103345,
+  "billed_input_tokens": 103345,
+  "largest_prompt": 75537,
+  "records_out_of_sight": 0
+ },
+ "enterprise-backlog, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 4,
+  "prompt_tokens": 68937,
+  "billed_input_tokens": 69003,
+  "largest_prompt": 51871,
+  "records_out_of_sight": 0
+ },
+ "enterprise-backlog, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9971,
+  "billed_input_tokens": 5223,
+  "largest_prompt": 3675,
+  "records_out_of_sight": 0
+ },
+ "busiest-account, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 10,
+  "prompt_tokens": 1003593,
+  "billed_input_tokens": 1003593,
+  "largest_prompt": 172193,
+  "records_out_of_sight": 0
+ },
+ "busiest-account, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 13,
+  "prompt_tokens": 712429,
+  "billed_input_tokens": 214675,
+  "largest_prompt": 122499,
+  "records_out_of_sight": 0
+ },
+ "busiest-account, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 28016,
+  "billed_input_tokens": 12458,
+  "largest_prompt": 5496,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 2,
+  "prompt_tokens": 15452,
+  "billed_input_tokens": 15452,
+  "largest_prompt": 7867,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 7694,
+  "billed_input_tokens": 6540,
+  "largest_prompt": 2901,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9725,
+  "billed_input_tokens": 8300,
+  "largest_prompt": 3578,
+  "records_out_of_sight": 0
+ },
+ "sla-credits, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 6,
+  "prompt_tokens": 196466,
+  "billed_input_tokens": 196466,
+  "largest_prompt": 76505,
+  "records_out_of_sight": 0
+ },
+ "sla-credits, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 10,
+  "prompt_tokens": 189073,
+  "billed_input_tokens": 82749,
+  "largest_prompt": 53309,
+  "records_out_of_sight": 0
+ },
+ "sla-credits, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 9,
+  "prompt_tokens": 37507,
+  "billed_input_tokens": 13495,
+  "largest_prompt": 5591,
+  "records_out_of_sight": 0
+ },
+ "reminders, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 8,
+  "prompt_tokens": 240893,
+  "billed_input_tokens": 240893,
+  "largest_prompt": 55083,
+  "records_out_of_sight": 0
+ },
+ "reminders, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 12,
+  "prompt_tokens": 201599,
+  "billed_input_tokens": 66987,
+  "largest_prompt": 38524,
+  "records_out_of_sight": 0
+ },
+ "reminders, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 9,
+  "prompt_tokens": 39263,
+  "billed_input_tokens": 15774,
+  "largest_prompt": 7430,
+  "records_out_of_sight": 0
+ },
+ "three-way-match, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 9,
+  "prompt_tokens": 421861,
+  "billed_input_tokens": 421861,
+  "largest_prompt": 77578,
+  "records_out_of_sight": 0
+ },
+ "three-way-match, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 13,
+  "prompt_tokens": 352280,
+  "billed_input_tokens": 101650,
+  "largest_prompt": 55562,
+  "records_out_of_sight": 0
+ },
+ "three-way-match, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 10,
+  "prompt_tokens": 47639,
+  "billed_input_tokens": 16993,
+  "largest_prompt": 7761,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 5,
+  "prompt_tokens": 88323,
+  "billed_input_tokens": 88323,
+  "largest_prompt": 41588,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 8,
+  "prompt_tokens": 61358,
+  "billed_input_tokens": 41831,
+  "largest_prompt": 28848,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 26332,
+  "billed_input_tokens": 11317,
+  "largest_prompt": 4683,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 5,
+  "prompt_tokens": 75884,
+  "billed_input_tokens": 75884,
+  "largest_prompt": 31479,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 8,
+  "prompt_tokens": 50573,
+  "billed_input_tokens": 31079,
+  "largest_prompt": 20435,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 25650,
+  "billed_input_tokens": 10890,
+  "largest_prompt": 4370,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 6,
+  "prompt_tokens": 88073,
+  "billed_input_tokens": 88073,
+  "largest_prompt": 24503,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 9,
+  "prompt_tokens": 57322,
+  "billed_input_tokens": 26039,
+  "largest_prompt": 15468,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 25781,
+  "billed_input_tokens": 10972,
+  "largest_prompt": 4432,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 63934,
+  "billed_input_tokens": 63934,
+  "largest_prompt": 34721,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 4,
+  "prompt_tokens": 41244,
+  "billed_input_tokens": 33052,
+  "largest_prompt": 23020,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9653,
+  "billed_input_tokens": 5013,
+  "largest_prompt": 3520,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 1 | plain": {
+  "passed": true,
+  "model_calls": 2,
+  "prompt_tokens": 21260,
+  "billed_input_tokens": 21260,
+  "largest_prompt": 13661,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 1 | harness": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 12010,
+  "billed_input_tokens": 11870,
+  "largest_prompt": 7146,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 1 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9136,
+  "billed_input_tokens": 4629,
+  "largest_prompt": 3231,
+  "records_out_of_sight": 0
+ },
+ "overdue-by-region, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 28,
+  "prompt_tokens": 5816109,
+  "billed_input_tokens": 5816109,
+  "largest_prompt": 352374,
+  "records_out_of_sight": 0
+ },
+ "overdue-by-region, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 31,
+  "prompt_tokens": 2452851,
+  "billed_input_tokens": 679743,
+  "largest_prompt": 151409,
+  "records_out_of_sight": 1148
+ },
+ "overdue-by-region, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 27090,
+  "billed_input_tokens": 11828,
+  "largest_prompt": 5048,
+  "records_out_of_sight": 0
+ },
+ "top-debtors, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 28,
+  "prompt_tokens": 5712090,
+  "billed_input_tokens": 5712090,
+  "largest_prompt": 348213,
+  "records_out_of_sight": 0
+ },
+ "top-debtors, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 31,
+  "prompt_tokens": 2417770,
+  "billed_input_tokens": 672066,
+  "largest_prompt": 148310,
+  "records_out_of_sight": 1127
+ },
+ "top-debtors, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 26531,
+  "billed_input_tokens": 11484,
+  "largest_prompt": 4796,
+  "records_out_of_sight": 0
+ },
+ "enterprise-backlog, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 4,
+  "prompt_tokens": 509104,
+  "billed_input_tokens": 509104,
+  "largest_prompt": 270315,
+  "records_out_of_sight": 0
+ },
+ "enterprise-backlog, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 5,
+  "prompt_tokens": 244435,
+  "billed_input_tokens": 285508,
+  "largest_prompt": 149481,
+  "records_out_of_sight": 848
+ },
+ "enterprise-backlog, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9973,
+  "billed_input_tokens": 5225,
+  "largest_prompt": 3676,
+  "records_out_of_sight": 0
+ },
+ "busiest-account, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 29,
+  "prompt_tokens": 12516573,
+  "billed_input_tokens": 12516573,
+  "largest_prompt": 621277,
+  "records_out_of_sight": 0
+ },
+ "busiest-account, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 32,
+  "prompt_tokens": 2948880,
+  "billed_input_tokens": 984597,
+  "largest_prompt": 165369,
+  "records_out_of_sight": 2235
+ },
+ "busiest-account, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 28026,
+  "billed_input_tokens": 12465,
+  "largest_prompt": 5501,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 2,
+  "prompt_tokens": 15452,
+  "billed_input_tokens": 15452,
+  "largest_prompt": 7867,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 7694,
+  "billed_input_tokens": 6540,
+  "largest_prompt": 2901,
+  "records_out_of_sight": 0
+ },
+ "one-account, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9725,
+  "billed_input_tokens": 8300,
+  "largest_prompt": 3578,
+  "records_out_of_sight": 0
+ },
+ "sla-credits, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 798508,
+  "billed_input_tokens": 798508,
+  "largest_prompt": 272371,
+  "records_out_of_sight": 0
+ },
+ "sla-credits, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 11,
+  "prompt_tokens": 418323,
+  "billed_input_tokens": 306640,
+  "largest_prompt": 150244,
+  "records_out_of_sight": 848
+ },
+ "sla-credits, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 9,
+  "prompt_tokens": 38815,
+  "billed_input_tokens": 14887,
+  "largest_prompt": 6688,
+  "records_out_of_sight": 0
+ },
+ "reminders, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 23,
+  "prompt_tokens": 2647374,
+  "billed_input_tokens": 2647374,
+  "largest_prompt": 193185,
+  "records_out_of_sight": 0
+ },
+ "reminders, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 27,
+  "prompt_tokens": 1957507,
+  "billed_input_tokens": 443267,
+  "largest_prompt": 140387,
+  "records_out_of_sight": 358
+ },
+ "reminders, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 14,
+  "prompt_tokens": 114957,
+  "billed_input_tokens": 35566,
+  "largest_prompt": 18058,
+  "records_out_of_sight": 0
+ },
+ "three-way-match, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 23,
+  "prompt_tokens": 4869206,
+  "billed_input_tokens": 4869206,
+  "largest_prompt": 285196,
+  "records_out_of_sight": 0
+ },
+ "three-way-match, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 27,
+  "prompt_tokens": 2235174,
+  "billed_input_tokens": 553200,
+  "largest_prompt": 161579,
+  "records_out_of_sight": 751
+ },
+ "three-way-match, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 12,
+  "prompt_tokens": 79151,
+  "billed_input_tokens": 27908,
+  "largest_prompt": 14512,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 5,
+  "prompt_tokens": 113467,
+  "billed_input_tokens": 113467,
+  "largest_prompt": 66737,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 8,
+  "prompt_tokens": 79815,
+  "billed_input_tokens": 64908,
+  "largest_prompt": 47310,
+  "records_out_of_sight": 0
+ },
+ "replenishment, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 26346,
+  "billed_input_tokens": 11327,
+  "largest_prompt": 4690,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 5,
+  "prompt_tokens": 143895,
+  "billed_input_tokens": 143895,
+  "largest_prompt": 99661,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 8,
+  "prompt_tokens": 99652,
+  "billed_input_tokens": 92569,
+  "largest_prompt": 69637,
+  "records_out_of_sight": 0
+ },
+ "expense-breaches, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 25656,
+  "billed_input_tokens": 10894,
+  "largest_prompt": 4373,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 12,
+  "prompt_tokens": 373980,
+  "billed_input_tokens": 373980,
+  "largest_prompt": 59939,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 15,
+  "prompt_tokens": 249758,
+  "billed_input_tokens": 74553,
+  "largest_prompt": 40920,
+  "records_out_of_sight": 0
+ },
+ "project-revenue, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 7,
+  "prompt_tokens": 25778,
+  "billed_input_tokens": 10969,
+  "largest_prompt": 4429,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 129264,
+  "billed_input_tokens": 129264,
+  "largest_prompt": 100006,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 4,
+  "prompt_tokens": 90062,
+  "billed_input_tokens": 94022,
+  "largest_prompt": 71793,
+  "records_out_of_sight": 0
+ },
+ "vendor-spend, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9653,
+  "billed_input_tokens": 5013,
+  "largest_prompt": 3520,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 4 | plain": {
+  "passed": true,
+  "model_calls": 2,
+  "prompt_tokens": 21286,
+  "billed_input_tokens": 21286,
+  "largest_prompt": 13687,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 4 | harness": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 12036,
+  "billed_input_tokens": 11902,
+  "largest_prompt": 7172,
+  "records_out_of_sight": 0
+ },
+ "one-vendor, scale 4 | tables": {
+  "passed": true,
+  "model_calls": 3,
+  "prompt_tokens": 9138,
+  "billed_input_tokens": 4632,
+  "largest_prompt": 3233,
+  "records_out_of_sight": 0
+ },
+ "nothing goes wrong | plain": {
+  "passed": true,
+  "model_calls": 3
+ },
+ "nothing goes wrong | harness": {
+  "passed": true,
+  "model_calls": 4
+ },
+ "a rate limit (429), once | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "a rate limit (429), once | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "overloaded (503), twice | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "overloaded (503), twice | harness": {
+  "passed": true,
+  "model_calls": 6
+ },
+ "overloaded (503), three times | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "overloaded (503), three times | harness": {
+  "passed": true,
+  "model_calls": 7
+ },
+ "the prompt outgrows the model's window | plain": {
+  "passed": false,
+  "model_calls": 5
+ },
+ "the prompt outgrows the model's window | harness": {
+  "passed": true,
+  "model_calls": 18
+ },
+ "hangs up before the first word | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "hangs up before the first word | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "an empty reply, once | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "an empty reply, once | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "an empty reply, three times | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "an empty reply, three times | harness": {
+  "passed": true,
+  "model_calls": 7
+ },
+ "a call cut at the output limit | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "a call cut at the output limit | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "numbers sent as text | plain": {
+  "passed": true,
+  "model_calls": 4
+ },
+ "numbers sent as text | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "a call of an undeclared tool dropped | plain": {
+  "passed": true,
+  "model_calls": 3
+ },
+ "a call of an undeclared tool dropped | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "... or passed on as text | plain": {
+  "passed": true,
+  "model_calls": 3
+ },
+ "... or passed on as text | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "... or dropped after some words | plain": {
+  "passed": true,
+  "model_calls": 3
+ },
+ "... or dropped after some words | harness": {
+  "passed": false,
+  "model_calls": 2
+ }
+}

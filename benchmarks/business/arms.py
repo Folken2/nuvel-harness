@@ -51,9 +51,13 @@ from harness.plugins import (
 )
 from harness.routing import ClientSettings, KeyedLiteLLMClient, retry_policy
 from harness.runs import LoopSettings, MeterSettings, loop_guard
-from harness.tables import TableToolset
 from harness.tools import DescribedTool, plan_tools
 from harness.tools.gateway import ToolGateway
+
+try:  # A commit from before the tables, measured with check.py --against, runs without that arm.
+    from harness.tables import TableToolset
+except ImportError:
+    TableToolset = None  # type: ignore[assignment,misc]
 
 APP = "business"
 READER = "read_document"
@@ -203,7 +207,7 @@ async def read_document(name: str, tool_context: ToolContext, start: int = 0, qu
     return {"name": name, "start": start, "characters": len(part.text), "text": part.text[start : start + CHUNK_CHARS]}
 
 
-_CLIENT = ClientSettings(
+CLIENT = ClientSettings(
     retry=retry_policy.Settings(retries=3, first_wait=1.0, max_wait=20.0),
     retry_budget_seconds=60,
     overflow_kept_steps=2,
@@ -218,7 +222,7 @@ def harness(name: str, wire: Wire, tools: list[BaseTool], *, tables: bool = Fals
     session = {"session_id": uuid.uuid4().hex}
 
     def model() -> LiteLlm:
-        return _model(name, wire, KeyedLiteLLMClient(lambda: _CLIENT), session)
+        return _model(name, wire, KeyedLiteLLMClient(lambda: CLIENT), session)
 
     gateway = ToolGateway(threshold_tokens=1, pinned=[])
     apps = _Apps(tools)
@@ -256,4 +260,6 @@ def harness(name: str, wire: Wire, tools: list[BaseTool], *, tables: bool = Fals
     )
 
 
-ARMS: dict[str, Build] = {"plain": plain, "cached": cached, "harness": harness, "tables": functools.partial(harness, tables=True)}
+ARMS: dict[str, Build] = {"plain": plain, "cached": cached, "harness": harness}
+if TableToolset is not None:
+    ARMS["tables"] = functools.partial(harness, tables=True)

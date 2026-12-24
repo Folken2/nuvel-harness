@@ -87,7 +87,7 @@ Most of the difference from plain ADK is the tool gateway, which declares a few 
 call where ADK declares all 150, and the masking of old tool results.
 
 `benchmarks/check.py` is what to run after a change. It measures the harness's two columns
-and compares them with the figures committed in `benchmarks/baseline.json`:
+and the scripted business tasks below, and compares them with the committed baselines:
 
 ```bash
 .venv/bin/python benchmarks/check.py                  # the sizes, against the baseline
@@ -100,10 +100,24 @@ same on every machine, so the check fails when one is past half a percent from t
 baseline, either way. Times can only be compared on one machine: `--against` measures the
 other commit there too, turn about with yours.
 
-## Small models on business tasks
+## Business tasks
 
-`benchmarks/business/` gives real models tasks over a made-up company's apps, each with one
-right answer. On its held-out tasks, thirty runs in a column:
+`benchmarks/business/` has thirteen office tasks over a made-up company's apps, each with one
+right answer. A scripted model does them through ADK, LiteLLM and real HTTP to a stand-in
+provider, so nothing is paid and the figures are the same at every run. With 1,600 invoices:
+
+| All thirteen tasks | Plain ADK | With the harness | With its tables |
+| --- | ---: | ---: | ---: |
+| Prompt tokens sent | 33.7 million | 13.2 million | 0.43 million |
+| Input tokens billed | 33.7 million | 4.27 million | 0.17 million |
+| Largest single prompt | 621,000 | 165,000 | 18,000 |
+| Tasks answered with records out of the model's sight | 0 | 7 | 0 |
+
+Plain ADK is measured with its prompt cache off, as it comes. The same script makes the
+provider fail in twelve ways, from a rate limit to a lost tool call: a run of plain ADK gets
+over four of them, one with the harness over eleven.
+
+How well a model judges takes a real one. On the held-out tasks, thirty runs in a column:
 
 | | Haiku 5.5, before tables | Haiku 5.5, with them | DeepSeek V4.1 Flash, before | DeepSeek V4.1 Flash, with them |
 | --- | ---: | ---: | ---: | ---: |
