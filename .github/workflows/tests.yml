@@ -89,8 +89,9 @@ jobs:
       - run: uv pip freeze
       - run: pytest -q
 
-  # What a long turn costs, against benchmarks/baseline.json: a prompt, the billed tokens or
-  # a streamed chunk that is no longer the size the baseline says fails, larger or smaller.
+  # What a long turn and a set of office tasks cost, against the committed baselines, and what
+  # faults of a provider a run gets over (no paid model). A prompt, the billed tokens or
+  # a streamed chunk that is no longer the size a baseline says fails, larger or smaller.
   # Times aren't judged here: a shared runner's clock says little, and
   # benchmarks/check.py --against compares them on one machine.
   benchmark:

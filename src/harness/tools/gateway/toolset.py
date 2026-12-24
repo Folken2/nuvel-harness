@@ -8,6 +8,13 @@ so a turn without large servers sees no change.
 A loaded tool is listed, so ADK can run it, but never declared: its declaration is taken
 out of the request, and calls of it go through ``call_tool`` (``dispatch.py``). The tools
 list so stays the same through a load, and a provider's cached prefix with it.
+
+That holds until a call is lost. Models call a loaded tool by its own name now and then, and
+some providers don't pass on a call of a tool the request doesn't declare: the reply comes
+empty (``replies/empty_reply.py``) or with the call written out as text
+(``replies/written_call.py``), and asking again gets the same. So from the run's first such
+reply the loaded tools are declared, for the rest of the run. That starts the provider's
+cache over once, where the turn would have failed.
 """
 
 from __future__ import annotations
@@ -22,10 +29,12 @@ from google.adk.tools.base_toolset import BaseToolset
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 
+from ... import run_state
+from ...replies import empty_reply, written_call
 from ..described import DescribedTool
 from .catalog import catalog_text
 from .declarations import schema_of
-from .deferred import DeferredTools, with_loaded
+from .deferred import DeferredTools, loaded_names, with_loaded
 from .dispatch import to_dispatch
 from .search import is_select, rank, select
 
@@ -72,7 +81,9 @@ class ToolGatewayToolset(BaseToolset):
         llm_request.append_instructions([self._catalog_for(tool_context.invocation_id, deferred)])
         await self._find_tools.process_llm_request(tool_context=tool_context, llm_request=llm_request)
         await self._call_tool.process_llm_request(tool_context=tool_context, llm_request=llm_request)
-        undeclare(llm_request, set(deferred))
+        notes = tool_context.state.get(run_state.NOTES_SENT) or []
+        lost_a_call = empty_reply.KIND in notes or written_call.KIND in notes
+        undeclare(llm_request, set(deferred) - set(loaded_names(tool_context.state) if lost_a_call else ()))
         llm_request.contents = to_dispatch(llm_request.contents, deferred.keys())
 
     async def find_tools(self, query: str, tool_context: ToolContext) -> dict[str, Any]:

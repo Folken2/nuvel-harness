@@ -15,6 +15,15 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A retry whose wait reached `max_wait` is made.** The random spread went on after the cap,
+  so about half of such waits came out longer than the most allowed and the call was given up.
+
+- **A call lost on the way to the harness no longer ends the turn.** Behind the tool gateway,
+  a model that calls a loaded tool by its own name is calling a tool the request doesn't
+  declare. Some providers drop such a call, so the reply is empty, or pass it on as text, and
+  asking again gave the same. From a run's first lost call the gateway declares its loaded
+  tools for the rest of the run.
+
 - **A steering message is stored after the event it follows.** It was stamped one
   microsecond after that event, which a float can't hold exactly: about one time in twenty,
   a store that keeps microseconds (ADK's on Postgres) rounded both to the same one and read
@@ -39,6 +48,19 @@ figures below are from it, before and after.
 
 ### Added
 
+- **An agent can work over a whole list without reading it** (`harness.tables`,
+  [docs/tables.md](docs/tables.md)). `collect_records` calls a list tool through all its
+  pages and keeps the records as a table; `query_records` runs a read-only SELECT over the
+  tables. The records never enter the prompt. A product says which calls may be collected
+  (`may_collect`): they don't pass the approval gate.
+- **A tool call written out as text is asked for again**, not left as the answer
+  (`BadRepliesPlugin`, [docs/replies.md](docs/replies.md)).
+- **A benchmark on business tasks** (`benchmarks/business/`): thirteen tasks over a made-up
+  company's apps, each with one right answer. `scripted.py` does them with no model to pay,
+  through real HTTP to a stand-in provider: prompt and billed tokens, records out of the model's
+  sight, and which of a provider's faults a run gets over. `benchmarks/check.py` and CI compare
+  it with a committed baseline. `run.py` asks real models, by hand.
+
 - **Sources an answer can cite** (`harness.sources`, `SourcesPlugin`). A product's
   extractors turn a tool's result into source records; each source gets a number that
   stays the same for the whole conversation, the model reads the numbers at the start of
@@ -47,6 +69,7 @@ figures below are from it, before and after.
 
 - **The model can see its run's limits.** `RunMeterPlugin` adds one line after each tool
   step with the steps, time and cost the run has used of the limits `RunLimits` enforces,
+  from the point where half of one is used,
   so the model can plan to finish within them rather than be paused. The line is last in the
   request, past its cache point, and never sent again, so no cached prefix is lost: the
   benchmark bills 0.3% more input tokens, with the same cache reads and cache breaks.
@@ -92,6 +115,9 @@ figures below are from it, before and after.
   result as text, read once) and `context/lean_results`.
 
 ### Changed
+
+- **An empty reply is asked again up to three times in a run**, not once
+  (`BadRepliesPlugin(asks=3)`).
 
 - **Nothing is written to session state before a model call.** `PlanFieldPlugin` and
   `BadRepliesPlugin` kept three `temp:` keys there, the declared tools' schemas among

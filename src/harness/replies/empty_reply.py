@@ -1,10 +1,10 @@
-"""An empty reply: the model is told once to go on.
+"""An empty reply: the model is told to go on.
 
 A reply with no text and no tool call (or reasoning alone) ends ADK's loop, and the
-turn then fails with nothing to show. Once per run it gets a note instead
-(``agent_note.py``), so the model is asked again (OpenHands,
-``openhands/sdk/agent/response_dispatch.py``). A second empty reply in the same run is
-left alone: it ends the turn as it did before.
+turn then fails with nothing to show. It gets a note instead (``agent_note.py``), so the
+model is asked again (OpenHands, ``openhands/sdk/agent/response_dispatch.py``), a few times
+in a run at most: some models answer empty twice running and then carry on. Past that an
+empty reply is left alone and ends the turn.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ KIND = "empty_reply"
 
 NOTE = (
     "Your last reply was empty: it had no text and no tool call. Go on with the task: "
-    "answer the user, or make the next tool call."
+    "answer the user, or make the next tool call. If you had called a tool, the call was lost: "
+    "make it again, and only of a tool declared to you."
 )
 
 

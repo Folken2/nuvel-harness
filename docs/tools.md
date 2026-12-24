@@ -83,6 +83,12 @@ from [plugins](plugins.md) to finish their job; each section names it.
   time, so the prefix a provider cached holds through a load. `call_tool` itself only
   answers a name that isn't loaded. On a step with nothing held back the gateway adds
   nothing to the request.
+- **Loaded tools are declared once a call was lost.** Some providers don't pass on a call of
+  a tool the request doesn't declare, so a model that calls a loaded tool by its own name
+  gets an empty reply through, or its call as text, again and again. From a run's first
+  such reply (the note `BadRepliesPlugin` sends for it) the loaded tools are declared for
+  the rest of the run. It costs one cache miss. Replayed twenty times on such a provider, a
+  lost call came back empty 20 times, and arrived 20 times with its tool declared.
 - **A call to a tool not loaded loads it, and is answered, not run.**
   `ToolGateway.plugin()` returns a plugin that answers such a call with `not_loaded_yet`
   before the approval gate, so nobody is asked about it. The call named the tool the

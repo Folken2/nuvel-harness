@@ -19,6 +19,8 @@ extracted from a production agent platform, where it runs every turn.
 - **Approval.** Tools with effects pause the run and ask the person; a policy and a classifier
   decide what can run unasked, a second question asks whether the person asked for the call in
   their own messages, and the gate stops asking after a few refusals in a row.
+- **Tables.** An agent collects a tool's whole paged list outside the prompt and queries it with
+  SQL, so a small model answers from thousands of records without reading them.
 - **Tools and plugins.** A tool gateway that lists large toolsets in a catalog and loads them on
   demand, background tasks that report back, `ask_person`, a plan the agent keeps, MCP Apps
   pages, conversation files, loop guards and a run ceiling.
@@ -85,7 +87,7 @@ Most of the difference from plain ADK is the tool gateway, which declares a few 
 call where ADK declares all 150, and the masking of old tool results.
 
 `benchmarks/check.py` is what to run after a change. It measures the harness's two columns
-and compares them with the figures committed in `benchmarks/baseline.json`:
+and the scripted business tasks below, and compares them with the committed baselines:
 
 ```bash
 .venv/bin/python benchmarks/check.py                  # the sizes, against the baseline
@@ -97,6 +99,34 @@ The sizes (prompt tokens, billed tokens, the largest prompt, a chunk's bytes) co
 same on every machine, so the check fails when one is past half a percent from the
 baseline, either way. Times can only be compared on one machine: `--against` measures the
 other commit there too, turn about with yours.
+
+## Business tasks
+
+`benchmarks/business/` has thirteen office tasks over a made-up company's apps, each with one
+right answer. A scripted model does them through ADK, LiteLLM and real HTTP to a stand-in
+provider, so nothing is paid and the figures are the same at every run. With 1,600 invoices:
+
+| All thirteen tasks | Plain ADK | With the harness | With its tables |
+| --- | ---: | ---: | ---: |
+| Prompt tokens sent | 33.7 million | 13.2 million | 0.43 million |
+| Input tokens billed | 33.7 million | 4.27 million | 0.17 million |
+| Largest single prompt | 621,000 | 165,000 | 18,000 |
+| Tasks answered with records out of the model's sight | 0 | 7 | 0 |
+
+Plain ADK is measured with its prompt cache off, as it comes. The same script makes the
+provider fail in twelve ways, from a rate limit to a lost tool call: a run of plain ADK gets
+over four of them, one with the harness over eleven.
+
+How well a model judges takes a real one. On the held-out tasks, thirty runs in a column:
+
+| | Haiku 5.5, before tables | Haiku 5.5, with them | DeepSeek V4.1 Flash, before | DeepSeek V4.1 Flash, with them |
+| --- | ---: | ---: | ---: | ---: |
+| Tasks passed | 23/30 | 30/30 | 29/30 | 30/30 |
+| Whole task, median | 29 s | 15 s | 52 s | 25 s |
+| Cost per task | $0.0089 | $0.0039 | $0.0106 | $0.0031 |
+
+The gap grows with the data. The full tables, the large models' figures, what still fails and
+how far to trust all this are in [its README](benchmarks/business/README.md).
 
 ## Design rules
 

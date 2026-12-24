@@ -229,6 +229,15 @@ def test_other_errors_give_up():
     assert _step(Kind.OTHER, has_fallback=True) == GiveUp()
 
 
+def test_a_capped_wait_is_never_spread_past_the_most_and_so_given_up():
+    capped = Settings(retries=3, first_wait=2.0, max_wait=2.0)
+    assert backoff(1, capped, jitter=1.0) == 2.0
+    step = next_step(
+        Kind.TRANSIENT, retries_done=1, shrunk=False, has_fallback=False, delay=None, settings=capped, jitter=1.0, wait_left=60
+    )
+    assert step == Retry(2.0)
+
+
 def test_backoff_is_capped_and_spread():
     assert backoff(10, SETTINGS, jitter=0.5) == 20.0
     assert backoff(0, SETTINGS, jitter=0.0) == pytest.approx(0.8)

@@ -49,8 +49,22 @@ All of this holds once `BadRepliesPlugin` is in the app's plugins.
 ### An empty reply
 
 - A reply with no text and no tool call (whitespace or reasoning alone counts as empty) gets
-  a note asking the model to go on: answer, or make the next tool call. Once per run. A
-  second empty reply in the same run ends the turn as it would without the harness.
+  a note asking the model to go on: answer, or make the next tool call. At most `asks`
+  times in a run (3 unless set); the empty reply after that ends the turn as it would
+  without the harness.
+
+### A tool call written as text
+
+- **It is asked for again.** Now and then a model's own markup for a call
+  (`<tool_call>…`, `<function=…>`, DeepSeek's special tokens) reaches the reply as text: no
+  tool runs, and the turn would end with the markup as the answer. The reply gets a note
+  asking for the call as a real one, at most `asks` times in a run.
+- **It is never run from the text.** The arguments may be half written.
+- **The markup is taken out of the reply**, so the next request holds no example of the
+  mistake. A streamed reply has shown it already; the finished event, which a client
+  keeps, doesn't have it.
+- **An answer about markup stands.** Only markup that ends the reply, outside a code block,
+  counts (`tests/test_replies.py`).
 
 ### Notes (`agent_note`)
 
@@ -70,14 +84,14 @@ All of this holds once `BadRepliesPlugin` is in the app's plugins.
   on partial stream chunks).
 - **A cut reply:** no extra call by itself. The model's next step, which sends the calls
   again, is an ordinary model call.
-- **An empty reply or a dropped call:** one extra model call each, at most once per run per
-  kind.
+- **An empty reply or a call written as text:** one extra model call each time, at most
+  `asks` times in a run per kind. **A dropped call:** one, once per run.
 - **Storage:** the note call and its answer are saved as events in the session, like any
   tool call. A few run-state keys hold which calls are held and which notes were sent.
 
 ## Configure it
 
-There are no settings objects. `BadRepliesPlugin(notes=None)` takes extra note kinds, as a
+There are no settings objects. `BadRepliesPlugin(notes=None, asks=3)` takes extra note kinds, as a
 mapping from kind to the text the model gets. A product's own plugin adds the note call;
 `BadRepliesPlugin` answers it.
 

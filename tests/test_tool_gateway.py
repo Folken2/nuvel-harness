@@ -8,6 +8,8 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.base_toolset import BaseToolset
 from google.genai import types
 
+from harness import run_state
+from harness.replies import empty_reply, written_call
 from harness.tools.gateway import ToolGateway
 from harness.tools.gateway.catalog import LINE_LIMIT, TAG, catalog_text, line_of
 from harness.tools.gateway.deferred import LOADED
@@ -344,3 +346,22 @@ def test_selecting_a_loaded_tool_again_answers_its_parameters_again():
     assert again == first and again["loaded"][0]["name"] == "mcp_big__search"
     assert loaded == ["mcp_big__search"]
 
+
+
+def test_loaded_tools_are_declared_once_a_call_of_the_run_was_lost():
+    gateway = ToolGateway(threshold_tokens=1_000, pinned=[])
+    deferring = gateway.defer(Listed(_tools()))
+
+    async def declared(state: dict) -> list[str]:
+        context = _context(state=state)
+        request = _request(await deferring.get_tools(context))
+        await gateway.toolset.process_llm_request(tool_context=context, llm_request=request)
+        return _declared(request)
+
+    loaded = {LOADED: ["mcp_big__search"]}
+    assert asyncio.run(declared(dict(loaded))) == ["mcp_small__note", "find_tools", "call_tool"]
+    for kind in (empty_reply.KIND, written_call.KIND):
+        lost = asyncio.run(declared({**loaded, run_state.NOTES_SENT: [kind]}))
+        assert sorted(lost) == ["call_tool", "find_tools", "mcp_big__search", "mcp_small__note"]
+    other = asyncio.run(declared({**loaded, run_state.NOTES_SENT: ["loop"]}))
+    assert "mcp_big__search" not in other

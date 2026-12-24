@@ -243,9 +243,10 @@ def server_delay(error: BaseException, now: Optional[float] = None) -> Optional[
 
 def backoff(retries_done: int, settings: Settings, jitter: float) -> float:
     """The wait before the next try: doubling from the first, spread by ``jitter`` (0 to 1)
-    so calls refused together don't all come back at once."""
+    so calls refused together don't all come back at once, and never past the longest wait
+    allowed: a wait over it reads as one not worth making (``next_step``)."""
     wait = min(settings.first_wait * (2**retries_done), settings.max_wait)
-    return wait * (0.8 + 0.4 * jitter)
+    return min(wait * (0.8 + 0.4 * jitter), settings.max_wait)
 
 
 def next_step(
