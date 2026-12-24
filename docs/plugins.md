@@ -91,10 +91,11 @@ Each entry: what it does, the callbacks it implements, and whether it may return
 Asks the person before a tool with effects runs. Its `before_tool_callback` returns the
 gate's answer in place of a call it holds or denies. See [approval](approval.md).
 
-### `BadRepliesPlugin(notes=None)`
+### `BadRepliesPlugin(notes=None, asks=3)`
 
 Repairs tool-call arguments the schema settles, holds every call of a reply cut at the
-output limit, and sends one note per run for an empty reply or a dropped cut call. `notes`
+output limit, and asks the model again after an empty reply or a call written as text (at
+most `asks` times in a run each) or a dropped cut call (once). `notes`
 maps further note kinds to their text, for a product plugin that adds its own note
 (`agent_note.add_note`); a note written for one reply (`CheckpointPlugin`'s review) is
 answered with its text, kept by the id of the call `add_note` made, so a call the model
@@ -270,7 +271,9 @@ The line changes at every call, so it is placed where it never costs a cached pr
 checks the point is on the last tool result and the next request sends the same bytes up
 to it. Settings: `show` (which of `"steps"`, `"cost"` and `"time"`; leave cost out when
 your `RunCosts` prices nothing), `from_share` (show it only once a limit is that share
-used). A limit with no finite bound is left out. Callback: `before_model_callback`.
+used, 0.5 by default). With 0 it shows after every tool step, which small models read as a
+shortage: on the business benchmark's largest lists one gave up after 3 model calls of a limit of 400 steps, "out
+of budget", in 2 runs of 12, and in none of 12 with the default. A limit with no finite bound is left out. Callback: `before_model_callback`.
 Returns nothing. See [runs](runs.md).
 
 ### `RunCosts(limits_key=None, pricing_key=None, cost_of_call=..., cost_of_tool=...)`
@@ -340,8 +343,8 @@ under `<namespace>_unavailable_tools`, so a client can warn the person. `registr
 
 Most plugins add no model call, no network and no storage. The exceptions:
 
-- `BadRepliesPlugin`: at most one extra model call per run for an empty reply, and one for a
-  dropped cut call.
+- `BadRepliesPlugin`: at most `asks` extra model calls per run for empty replies, as many for
+  calls written as text, and one for a dropped cut call.
 - `RunLimits`: one last model call, capped at `last_call_tokens`, when a run reaches its
   ceiling and `last_call_tokens > 0`.
 - `CheckpointPlugin`: on a heavy turn only, up to two advisor calls (plan and review) and

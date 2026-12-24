@@ -40,7 +40,7 @@ CEILING = Ceiling(steps=60, cost_usd=2.0, seconds=600)
 
 
 def test_the_line_names_each_limit_with_what_was_used():
-    line = meter_line(RunBudget(started_at=100.0, steps=12, cost_usd=0.4213), CEILING, 345.0, MeterSettings())
+    line = meter_line(RunBudget(started_at=100.0, steps=12, cost_usd=0.4213), CEILING, 345.0, MeterSettings(from_share=0))
 
     assert line == (
         "Run meter (from the system, not the person): "
@@ -50,7 +50,7 @@ def test_the_line_names_each_limit_with_what_was_used():
 
 
 def test_the_line_shows_only_the_limits_asked_for():
-    settings = MeterSettings(show=frozenset({"steps"}))
+    settings = MeterSettings(show=frozenset({"steps"}), from_share=0)
 
     line = meter_line(RunBudget(started_at=0.0, steps=3, cost_usd=1.0), CEILING, 10.0, settings)
 
@@ -60,10 +60,10 @@ def test_the_line_shows_only_the_limits_asked_for():
 
 def test_a_limit_with_no_bound_is_left_out_and_none_leaves_no_line():
     unbounded = Ceiling(steps=60, cost_usd=math.inf, seconds=math.inf)
-    line = meter_line(RunBudget(started_at=0.0, steps=1), unbounded, 5.0, MeterSettings())
+    line = meter_line(RunBudget(started_at=0.0, steps=1), unbounded, 5.0, MeterSettings(from_share=0))
     assert line is not None and "cost" not in line and "time" not in line
 
-    only_cost = MeterSettings(show=frozenset({"cost"}))
+    only_cost = MeterSettings(show=frozenset({"cost"}), from_share=0)
     assert meter_line(RunBudget(started_at=0.0), unbounded, 5.0, only_cost) is None
 
 
@@ -79,14 +79,14 @@ def test_the_line_waits_for_the_share_asked_for():
 def test_hours_read_as_hours():
     long = Ceiling(steps=60, cost_usd=2.0, seconds=7_200)
 
-    line = meter_line(RunBudget(started_at=0.0), long, 3_725.0, MeterSettings(show=frozenset({"time"})))
+    line = meter_line(RunBudget(started_at=0.0), long, 3_725.0, MeterSettings(show=frozenset({"time"}), from_share=0))
 
     assert line is not None and "time 1h 02m of 2h 00m" in line
 
 
 def test_settings_refuse_what_they_cannot_show():
     with pytest.raises(ValueError):
-        MeterSettings(show=frozenset({"tokens"}))
+        MeterSettings(show=frozenset({"tokens"}), from_share=0)
     with pytest.raises(ValueError):
         MeterSettings(from_share=1.0)
 
@@ -174,7 +174,7 @@ class Searcher(BaseLlm):
 REMINDER = "Say what you've done and what's next."
 
 
-def _run(calls: int, *, max_steps: int = 60, last_call_tokens: int = 0, state: dict | None = None, settings=MeterSettings()) -> list:
+def _run(calls: int, *, max_steps: int = 60, last_call_tokens: int = 0, state: dict | None = None, settings=MeterSettings(from_share=0)) -> list:
     SEARCHES.clear()
     Searcher.requests = []
     Searcher.calls = calls
@@ -278,5 +278,10 @@ def test_a_background_task_gets_it_unless_the_product_says_not():
     _run(calls=2, state={wire_names.TASK_MARK: True})
     assert _meter_at(Searcher.requests[-1].contents)
 
-    _run(calls=2, state={wire_names.TASK_MARK: True}, settings=MeterSettings(in_tasks=False))
+    _run(calls=2, state={wire_names.TASK_MARK: True}, settings=MeterSettings(in_tasks=False, from_share=0))
     assert not any(_meter_at(request.contents) for request in Searcher.requests)
+
+
+def test_by_default_a_run_far_from_its_limits_reads_no_meter():
+    assert meter_line(RunBudget(started_at=0.0, steps=3), CEILING, 1.0, MeterSettings()) is None
+    assert meter_line(RunBudget(started_at=0.0, steps=CEILING.steps // 2), CEILING, 1.0, MeterSettings()) is not None

@@ -115,13 +115,13 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
 
 ### Run meter (`MeterSettings`, used by `RunMeterPlugin`)
 
-- After each tool step, the model reads one line at the end of its request with what the
+- Once half of a limit is used, after each tool step the model reads one line at the end of its request with what the
   run has used of its step, time and cost limits, so it can plan to finish within them.
 - The line is in the request only. It goes after the latest tool results and past the
   request's cache point, so it never changes a cached prefix and is never sent again.
   A request that ends in the person's message, and the run's last call, get none.
 - `show` picks the limits it names, `from_share` holds it back until one is that share
-  used, and `in_tasks` covers background tasks. The placement and the cache rule are on
+  used (half by default; see [plugins](plugins.md) for why not from the start), and `in_tasks` covers background tasks. The placement and the cache rule are on
   the [plugins](plugins.md) page.
 
 ## What it costs

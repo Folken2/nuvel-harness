@@ -50,12 +50,13 @@ class MeterSettings:
     ``show``: which limits it names, of ``"steps"``, ``"cost"`` and ``"time"``. Leave
     cost out when your ``RunCosts`` prices nothing, or the model reads $0.00 forever.
     ``from_share``: the meter appears once any limit it shows is at least this share
-    used (0 shows it after every tool step). ``in_tasks``: whether a background task's
+    used. Half by default: shown from the first step (0), a small model takes a limit it is
+    nowhere near for a reason to stop, and hands in a list it read one page of. ``in_tasks``: whether a background task's
     run gets it too.
     """
 
     show: frozenset[str] = field(default_factory=lambda: KINDS)
-    from_share: float = 0.0
+    from_share: float = 0.5
     in_tasks: bool = True
 
     def __post_init__(self) -> None:
