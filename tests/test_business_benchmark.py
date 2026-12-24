@@ -115,3 +115,10 @@ def test_the_baseline_fails_on_any_move_and_a_commit_only_on_a_worse_one(benchma
     assert moved(True, prompt_tokens=900) and not moved(False, prompt_tokens=900)
     assert moved(False, prompt_tokens=1100) and moved(False, model_calls=6) and moved(False, passed=False)
     assert figures.differences(before, {}, 0.005, True) and not figures.differences({}, before, 0.005, False)
+
+
+def test_a_run_that_finishes_now_is_not_worse_for_its_extra_calls(benchmark):
+    figures = benchmark[4]
+    failed, finished = {"passed": False, "model_calls": 3}, {"passed": True, "model_calls": 7}
+    assert figures.differences({"a | harness": failed}, {"a | harness": finished}, 0.005, False) == []
+    assert figures.differences({"a | harness": finished}, {"a | harness": failed}, 0.005, False)

@@ -18,6 +18,8 @@ def differences(before: Figures, now: Figures, margin: float, recorded: bool) ->
             if recorded:
                 found.append(f"{key}: not in the baseline")
             continue
+        if not recorded and own["passed"] and not was["passed"]:
+            continue  # It stopped early before and finishes now: its extra calls are the work done.
         for figure, value in own.items():
             old = was.get(figure)
             if figure == "passed":

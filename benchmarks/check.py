@@ -40,6 +40,7 @@ import sys
 import tarfile
 import tempfile
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
 
@@ -340,8 +341,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(rendered(rows, args.against, args.markdown, args.all))
             found = problems(rows, recorded=False)
             with tempfile.TemporaryDirectory() as scratch:
-                earlier = business_measured(package_at(args.against, Path(scratch)))
-            tasks = business_measured(ROOT / "src")
+                # Side by side: these are sizes, which a busy machine doesn't change.
+                with ThreadPoolExecutor(2) as pool:
+                    earlier, tasks = pool.map(business_measured, (package_at(args.against, Path(scratch)), ROOT / "src"))
             print(f"\n{args.against}:\n\n{business.rendered(earlier)}\n\nNow:")
             found += business.differences(earlier, tasks, args.margin / 100, recorded=False)
         else:
