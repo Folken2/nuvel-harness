@@ -39,6 +39,12 @@ figures below are from it, before and after.
 
 ### Added
 
+- **A task benchmark, with and without the harness.** `benchmarks/tau_bench/run.py` runs
+  [tau-bench](https://github.com/sierra-research/tau2-bench) tasks on one model three ways
+  (tau-bench's own agent, plain ADK, ADK with the harness) and prints pass rates, model
+  calls, tokens and cost side by side. `benchmarks/check.py` says what the harness costs;
+  this says whether the agent still does the job. It calls paid models and is run by hand.
+
 - **Sources an answer can cite** (`harness.sources`, `SourcesPlugin`). A product's
   extractors turn a tool's result into source records; each source gets a number that
   stays the same for the whole conversation, the model reads the numbers at the start of

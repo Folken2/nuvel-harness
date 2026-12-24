@@ -1,0 +1,17 @@
+# What tau-bench 2.0.0 imports for a text run, without its own LiteLLM pin (see README.md).
+rich
+tabulate>=0.9.0
+pandas>=2.2.3
+psutil>=7.0.0
+loguru>=0.7.3
+docstring-parser>=0.16
+tenacity>=9.0.0
+deepdiff>=8.4.2
+addict>=2.4.0
+toml>=0.10.2
+python-dotenv>=1.0.0
+typer>=0.12.5
+requests>=2.31.0
+numpy>=1.24.0
+# Python 3.13 dropped audioop, which tau-bench imports at start.
+audioop-lts; python_version >= "3.13"
