@@ -19,6 +19,8 @@ extracted from a production agent platform, where it runs every turn.
 - **Approval.** Tools with effects pause the run and ask the person; a policy and a classifier
   decide what can run unasked, a second question asks whether the person asked for the call in
   their own messages, and the gate stops asking after a few refusals in a row.
+- **Tables.** An agent collects a tool's whole paged list outside the prompt and queries it with
+  SQL, so a small model answers from thousands of records without reading them.
 - **Tools and plugins.** A tool gateway that lists large toolsets in a catalog and loads them on
   demand, background tasks that report back, `ask_person`, a plan the agent keeps, MCP Apps
   pages, conversation files, loop guards and a run ceiling.
@@ -97,6 +99,20 @@ The sizes (prompt tokens, billed tokens, the largest prompt, a chunk's bytes) co
 same on every machine, so the check fails when one is past half a percent from the
 baseline, either way. Times can only be compared on one machine: `--against` measures the
 other commit there too, turn about with yours.
+
+## Small models on business tasks
+
+`benchmarks/business/` gives real models tasks over a made-up company's apps, each with one
+right answer. On its held-out tasks, thirty runs in a column:
+
+| | Haiku 5.5, before tables | Haiku 5.5, with them | DeepSeek V4.1 Flash, before | DeepSeek V4.1 Flash, with them |
+| --- | ---: | ---: | ---: | ---: |
+| Tasks passed | 23/30 | 30/30 | 29/30 | 30/30 |
+| Whole task, median | 29 s | 15 s | 52 s | 25 s |
+| Cost per task | $0.0089 | $0.0039 | $0.0106 | $0.0031 |
+
+The gap grows with the data. The full tables, the large models' figures, what still fails and
+how far to trust all this are in [its README](benchmarks/business/README.md).
 
 ## Design rules
 
