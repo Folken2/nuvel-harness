@@ -82,7 +82,8 @@ What the harness adds:
 - Tool-call arguments are repaired where the tool's JSON schema leaves one reading: a number or
   flag sent as text, an object or list sent as JSON text, `{}` for an optional field. Every
   repair is logged, without the values.
-- An empty reply gets one note asking the model again, once per run. A reply cut off at the
+- An empty reply, or a tool call written out as text, gets a note asking the model again, a
+  few times in a run at most. A reply cut off at the
   output limit has its tool calls refused instead of run with half-written arguments.
 
 What ADK's has that the harness lacks: a per-tool retry count with a configurable scope, a hook

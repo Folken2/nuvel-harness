@@ -1,6 +1,6 @@
 """BadRepliesPlugin through a real ADK run: a call's arguments are repaired before the
 tool sees them, a reply cut at the output limit runs none of its calls, an empty reply
-gets one note and a second ends the turn, and the provider never sees the note call."""
+gets a note a few times at most, a call written as text is asked for again, and the provider never sees the note call."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from google.genai import types
 from harness.plugins import BadRepliesPlugin
 from harness.replies.agent_note import NOTE_CALL
 from harness.replies.empty_reply import NOTE as EMPTY_NOTE
+from harness.replies.written_call import NOTE as WRITTEN_NOTE
 
 SAVED: list[dict] = []
 
@@ -120,9 +121,28 @@ def test_an_empty_reply_gets_one_note_the_provider_sees_as_user_text_never_as_a_
     assert last.role == "user" and last.parts and last.parts[0].text == EMPTY_NOTE
 
 
-def test_a_second_empty_reply_in_the_run_ends_the_turn():
-    _run([_empty(), _empty(), _text("never asked")])
-    assert len(Scripted.requests) == 2
+def test_an_empty_reply_is_asked_again_three_times_then_ends_the_turn():
+    _run([_empty(), _empty(), _empty(), _text("answer")])
+    assert len(Scripted.requests) == 4
+    _run([_empty(), _empty(), _empty(), _empty(), _text("never asked")])
+    assert len(Scripted.requests) == 4
+
+
+WRITTEN = '<｜DSML｜ invoke name="save">\n<｜DSML｜ parameter name="title">q3</｜DSML｜ parameter>\n</｜DSML｜ invoke>'
+
+
+def test_a_call_written_as_text_is_asked_for_again_and_its_markup_is_not_kept():
+    events = _run([_text(f"Saving it now.\n{WRITTEN}"), _call({"count": 5, "title": "q3"}), _text("saved")])
+    assert SAVED == [{"count": 5, "title": "q3"}]
+    second = Scripted.requests[1]
+    said = [part.text for content in second.contents for part in content.parts or [] if part.text]
+    assert said[-2:] == ["Saving it now.", WRITTEN_NOTE]
+    assert "DSML" not in str([event.content for event in events])
+
+
+def test_a_model_that_keeps_writing_its_calls_as_text_ends_the_turn():
+    _run([_text(WRITTEN) for _ in range(9)])
+    assert len(Scripted.requests) == 4
 
 
 def test_a_note_call_the_model_writes_never_comes_back_with_its_own_text():

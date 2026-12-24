@@ -14,6 +14,7 @@ from harness.replies.cut_reply import (
     writes_call,
 )
 from harness.replies.empty_reply import is_empty
+from harness.replies import written_call
 
 SCHEMA = {
     "type": "object",
@@ -163,3 +164,29 @@ def test_a_held_cut_reply_is_not_an_error_that_ends_the_turn():
     other = _reply(error_code="SAFETY", error_message="no")
     clear_limit_error(other)
     assert other.error_code == "SAFETY"
+
+
+def test_a_call_written_as_text_is_told_apart_from_an_answer_about_one():
+    written = (
+        "<｜tool▁calls▁begin｜>search<｜tool▁calls▁end｜>",
+        'Looking.\n<tool_call>{"name": "search", "arguments": {}}</tool_call>',
+        "<function=search><parameter=q>x</parameter></function>",
+        '<function_calls><invoke name="search"></invoke></function_calls>',
+        '[TOOL_CALLS] [{"name": "search"}]',
+    )
+    for text in written:
+        reply = _reply(types.Part(text=text))
+        assert written_call.take_out(reply), text
+        assert "search" not in str(reply.content)
+    answers = (
+        "Use a <div> for it.",
+        "The markup is <tool_call>, and it closes with </tool_call>. Models learn it in training.",
+        "An example:\n```\n<tool_call>{}</tool_call>\n```",
+        "The list is [1, 2, 3]",
+    )
+    for text in answers:
+        reply = _reply(types.Part(text=text))
+        assert not written_call.take_out(reply), text
+        assert reply.content.parts[0].text == text
+    # A real call beside the text runs: nothing to ask for.
+    assert not written_call.take_out(_reply(types.Part(text=written[0]), types.Part(function_call=types.FunctionCall(name="search"))))

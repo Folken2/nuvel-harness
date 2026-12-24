@@ -10,7 +10,9 @@ logs after this plugin see the reply that stands:
   asked about and none is recorded as run (``replies/cut_reply.py``). When ADK dropped
   the cut call for its broken arguments, the reply gets a note instead, once per run,
   and a stream's text sent ahead of the dropped call stands, not an error;
-- an empty reply gets a note, once per run (``replies/empty_reply.py``).
+- an empty reply gets a note (``replies/empty_reply.py``), and so does a tool call written
+  out as text, which loses its markup (``replies/written_call.py``): a few times in a run
+  at most.
 
 A note is a call of the agent's own that this plugin answers, so the loop goes on; before
 each model call the request is rewritten so the provider sees the note as user text and
@@ -44,12 +46,16 @@ from google.genai import types
 
 from .. import run_state
 from ..call_memory import CallMemory
-from ..replies import agent_note, cut_reply, empty_reply
+from ..replies import agent_note, cut_reply, empty_reply, written_call
 from ..replies.argument_repair import declared_schema, repair_arguments
 
 logger = logging.getLogger(__name__)
 
-_NOTES = {empty_reply.KIND: empty_reply.NOTE, cut_reply.DROPPED_KIND: cut_reply.DROPPED_NOTE}
+_NOTES = {
+    empty_reply.KIND: empty_reply.NOTE,
+    cut_reply.DROPPED_KIND: cut_reply.DROPPED_NOTE,
+    written_call.KIND: written_call.NOTE,
+}
 
 
 @dataclass
@@ -78,10 +84,14 @@ class BadRepliesPlugin(BasePlugin):
     adds the note call to a reply, and the text it stands for is given here. A note
     written for its one reply is answered with its text, which ``add_note`` keeps by the
     id of the call it made; a call the model wrote under the note's name gets the fixed
-    note of its kind, never text of its own."""
+    note of its kind, never text of its own.
 
-    def __init__(self, notes: Optional[Mapping[str, str]] = None) -> None:
+    ``asks`` is how often in one run the model is asked again after an empty reply, and
+    after a call written as text; past it, that reply ends the turn."""
+
+    def __init__(self, notes: Optional[Mapping[str, str]] = None, asks: int = 3) -> None:
         super().__init__(name="bad_replies")
+        self._asks = asks
         self._notes = {**(notes or {}), **_NOTES}
         self._calls: CallMemory[_Call] = CallMemory()
 
@@ -126,20 +136,25 @@ class BadRepliesPlugin(BasePlugin):
             # as the answer so far instead of the turn failing twice.
             cut_reply.clear_limit_error(llm_response)
         elif cut_reply.dropped_call(llm_response, call_streamed):
-            if self._first(callback_context, cut_reply.DROPPED_KIND):
+            if self._may_ask(callback_context, cut_reply.DROPPED_KIND, 1):
                 cut_reply.clear_limit_error(llm_response)
                 agent_note.add_note(llm_response, cut_reply.DROPPED_KIND)
                 logger.warning("reply cut at the output limit, its call dropped: the model is told once")
-        elif empty_reply.is_empty(llm_response) and self._first(callback_context, empty_reply.KIND):
-            agent_note.add_note(llm_response, empty_reply.KIND)
-            logger.warning("empty reply: the model is asked once more")
+        elif empty_reply.is_empty(llm_response):
+            if self._may_ask(callback_context, empty_reply.KIND, self._asks):
+                agent_note.add_note(llm_response, empty_reply.KIND)
+                logger.warning("empty reply: the model is asked again")
+        elif written_call.take_out(llm_response):
+            if self._may_ask(callback_context, written_call.KIND, self._asks):
+                agent_note.add_note(llm_response, written_call.KIND)
+                logger.warning("a tool call written as text: the model is asked for the call again")
         return None
 
     @staticmethod
-    def _first(callback_context: CallbackContext, kind: str) -> bool:
-        """Whether this run hasn't sent a note of ``kind`` yet; marks it sent."""
+    def _may_ask(callback_context: CallbackContext, kind: str, most: int) -> bool:
+        """Whether this run has sent fewer than ``most`` notes of ``kind``; counts this one."""
         sent = list(callback_context.state.get(run_state.NOTES_SENT) or [])
-        if kind in sent:
+        if sent.count(kind) >= most:
             return False
         callback_context.state[run_state.NOTES_SENT] = [*sent, kind]
         return True
