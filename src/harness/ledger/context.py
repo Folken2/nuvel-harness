@@ -100,6 +100,8 @@ class RunLedger:
     next_index: int = 0
     # Prompt size of the last call that reported one, for a cut-off call's estimate.
     last_prompt_tokens: Optional[int] = None
+    # What the turn's next model call is made of, in sizes (context/prompt_parts.py); None: not measured.
+    prompt_parts: Optional[dict[str, int]] = None
     # The model call under way: (kind, index, next attempt, monotonic start).
     call: Optional[tuple[str, int | str, int, float]] = None
     # The attempt under way, for its settlement:

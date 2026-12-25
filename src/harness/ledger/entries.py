@@ -237,12 +237,14 @@ def settled_values(
     error_message: Optional[str] = None,
     output_count: Optional[int] = None,
     list_cost: Optional[Decimal] = None,
+    prompt_parts: Optional[dict[str, int]] = None,
 ) -> dict[str, Any]:
     """What settling an operation writes: final status, tokens, cost and evidence.
 
     ``output_count`` is the images an image generation returned.
     ``list_cost`` is what the call would have cost at the model's own rates when
     someone else paid for it; it is kept beside the cost and never counted in it.
+    ``prompt_parts`` is what the prompt was made of, in sizes (context/prompt_parts.py).
     """
     model = served_model(routed_model, requested_model)
     details: dict[str, Any] = {
@@ -272,6 +274,8 @@ def settled_values(
         details["output_count"] = output_count
     if list_cost is not None:
         details["list_cost_usd"] = str(list_cost)
+    if prompt_parts is not None:
+        details["prompt_parts"] = prompt_parts
     if error_code:
         details["error_code"] = error_code
     if error_message:

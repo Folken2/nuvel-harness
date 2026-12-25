@@ -14,6 +14,7 @@ from .old_results import OldResultsPlugin
 from .plan_field import PlanFieldPlugin
 from .prefix_watch import PrefixWatchPlugin
 from .progress_reminder import ProgressReminderPlugin
+from .prompt_parts import PromptPartsPlugin
 from .run_meter import RunMeterPlugin
 from .sources import SourcesPlugin
 from .steering import SteeringPlugin
@@ -39,6 +40,7 @@ __all__ = [
     "PlanFieldPlugin",
     "PrefixWatchPlugin",
     "ProgressReminderPlugin",
+    "PromptPartsPlugin",
     "RunCosts",
     "RunLimits",
     "RunMeterPlugin",
