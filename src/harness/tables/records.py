@@ -1,7 +1,7 @@
 """The records in what a tool returned, and how to ask for the next page of them. Pure.
 
 APIs answer a list in a few shapes: the rows at the top, under a key, or one level further
-down; and they page in three ways: a token for the next page, a page number, an offset.
+down; a spreadsheet answers with rows of cells (``grid.py``); and they page in three ways: a token for the next page, a page number, an offset.
 This reads those by the names in common use, from the answer and from the tool's own
 parameters, so any server's list can be read to its end without a rule written for it.
 
@@ -16,6 +16,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Optional
+
+from .grid import Grid, Header, about, grids_of, header_of, records_of, shown
 
 Row = dict[str, Any]
 
@@ -56,6 +58,13 @@ class Page:
     number: Optional[int] = None
     # The last record's own id, for a tool that takes that to ask for the next page.
     last_id: Optional[str] = None
+    # For a spreadsheet's cells: the header, what was taken for it, and whether the rows
+    # reach the end of the range that was read.
+    header: Optional[Header] = None
+    notes: tuple[str, ...] = ()
+    is_full: bool = False
+    # How many rows of cells the answer had, the header and blank ones with them.
+    cell_rows: Optional[int] = None
 
 
 def _plain(name: str) -> str:
@@ -168,10 +177,35 @@ def _number(signs: Mapping[str, Any], names: tuple[str, ...]) -> Optional[int]:
     return None
 
 
-def page_of(result: Any) -> Page:
-    """One answer of a tool, read as a page of records."""
+def _read_grids(grids: list[Grid], header: Optional[Header]) -> tuple[list[Row], Optional[Header], tuple[str, ...]]:
+    """The records of an answer's grids, with the first page's ``header`` on a later one."""
+    if header is not None and len(grids) == 1:
+        return records_of(grids[0], header, following=True), header, ()
+    rows: list[Row] = []
+    notes: list[str] = []
+    own = Header([], None, [])
+    for grid in grids:
+        own = header_of(grid)
+        found = records_of(grid, own, named=len(grids) > 1)
+        rows += found
+        if found:
+            label = f"{grid.range}: " if len(grids) > 1 else ""
+            notes.append(f"{label}{about(grid, own)} The last record is {json.dumps(shown(found[-1]), default=str, ensure_ascii=False)}")
+    return rows, own if len(grids) == 1 else None, tuple(notes)
+
+
+def page_of(result: Any, header: Optional[Header] = None) -> Page:
+    """One answer of a tool, read as a page of records. ``header`` is the first page's, for
+    a later page of a spreadsheet, which doesn't repeat it."""
     data = data_of(result)
-    rows, where = _found(data)
+    grids = grids_of(data)
+    notes: tuple[str, ...] = ()
+    if grids:
+        rows, header, notes = _read_grids(grids, header)
+        where = ", ".join(grid.range for grid in grids if grid.range)
+    else:
+        header = None
+        rows, where = _found(data)
     if rows and rows[0] is data:
         return Page(rows, where, more=False, total=None, last_page=None, token=None)
     signs, paging = _signs(data), _paging_signs(data)
@@ -191,6 +225,8 @@ def page_of(result: Any) -> Page:
     return Page(
         rows, where, more=more, total=total, last_page=_number(signs, _LAST_PAGES), token=token,
         number=_number(signs, _NUMBERS), last_id=last_id,
+        header=header, notes=notes, is_full=any(grid.is_full for grid in grids),
+        cell_rows=sum(len(grid.cells) for grid in grids) if grids else None,
     )
 
 

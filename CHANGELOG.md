@@ -51,7 +51,8 @@ figures below are from it, before and after.
 - **An agent can work over a whole list without reading it** (`harness.tables`,
   [docs/tables.md](docs/tables.md)). `collect_records` calls a list tool through all its
   pages and keeps the records as a table; `query_records` runs a read-only SELECT over the
-  tables. The records never enter the prompt. A product says which calls may be collected
+  tables. The records never enter the prompt. A spreadsheet's rows are read as records under
+  its header row. A product says which calls may be collected
   (`may_collect`): they don't pass the approval gate. `find_tool` collects from tools no
   toolset lists, such as a router's, and `forget` drops an erased conversation's tables
   (`add_erasure_routes(..., forget=[tables.forget])`).

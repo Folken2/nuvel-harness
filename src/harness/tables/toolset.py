@@ -116,8 +116,9 @@ class TableToolset(BaseToolset):
         """Calls a list tool through all its pages and keeps every record as a table for query_records.
 
         Use it whenever an answer depends on a whole list: counting, adding up, ranking,
-        comparing or matching records, or finding the ones that meet a rule. The records don't
-        come back here, only the table's columns and size, so a list of thousands costs little.
+        comparing or matching records, or finding the ones that meet a rule. A spreadsheet's
+        rows are records too, named by its header row. The records don't come back here, only
+        the table's columns and size, so a list of thousands costs little.
         It takes any tool that only reads, listed under "Tools to load" or not, without loading
         it first. Collect the lists you need in one step, side by side.
 
@@ -181,6 +182,7 @@ class TableToolset(BaseToolset):
             whole.where = whole.where or own.where
             whole.calls += own.calls
             whole.cut = whole.cut or own.cut
+            whole.notes = whole.notes or own.notes
         return whole
 
     async def query_records(self, sql: str, tool_context: ToolContext) -> dict[str, Any]:
@@ -228,5 +230,7 @@ def _said(table: Table, collected: Collected) -> dict[str, Any]:
         answer["not_whole_because"] = collected.cut
     if collected.where:
         answer["read_from"] = collected.where
+    if collected.notes:
+        answer["check"] = list(collected.notes)
     answer["columns"] = table.described()
     return answer

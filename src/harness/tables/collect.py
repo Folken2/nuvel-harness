@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from .grid import Header, asks_to_a_row
 from .records import NotRecords, Page, Paging, Row, page_of
 
 # A tool's arguments -> what the tool returned.
@@ -44,6 +45,8 @@ class Collected:
     calls: int = 0
     # Why the list may not be whole; None when it is.
     cut: Optional[str] = None
+    # What the model should check about how a spreadsheet's cells were read.
+    notes: tuple[str, ...] = ()
 
 
 def failure_of(result: Any) -> Optional[str]:
@@ -69,7 +72,7 @@ class Collector:
         self._calls = 0
         self._rows = 0
 
-    async def _page(self, arguments: dict[str, Any]) -> Optional[Page]:
+    async def _page(self, arguments: dict[str, Any], header: Optional[Header] = None) -> Optional[Page]:
         """One page; None when a limit was reached before it was asked for."""
         async with self._slots:
             left = self._ends - time.monotonic()
@@ -82,9 +85,9 @@ class Collector:
                 return None
         failed = failure_of(result)
         if failed is None:
-            page = await asyncio.to_thread(page_of, result)
+            page = await asyncio.to_thread(page_of, result, header)
             # A tool can put an error in its text without marking the answer as one.
-            failed = failure_of(page.rows[0]) if len(page.rows) == 1 and not page.where else None
+            failed = failure_of(page.rows[0]) if len(page.rows) == 1 and not page.where and page.cell_rows is None else None
             if failed is None:
                 self._rows += len(page.rows)
                 return page
@@ -103,7 +106,9 @@ class Collector:
         first = await self._page(asked)
         if first is None:
             return Collected(cut=self._stopped())
-        out = Collected(rows=list(first.rows), where=first.where, calls=1)
+        out = Collected(rows=list(first.rows), where=first.where, calls=1, notes=first.notes)
+        if first.is_full and asks_to_a_row(asked):
+            out.cut = "the range asked for is full, so the sheet may go on below it; leave the last row out of the range, as in Sheet1!A:F, to read to the end"
         if first.more is False or not first.rows:
             return out
         if first.total is not None and first.total <= self._start(asked) + len(first.rows):
@@ -145,16 +150,17 @@ class Collector:
     def _start(self, asked: dict[str, Any]) -> int:
         return self._number(asked, self._paging.offset, 0)
 
-    async def _by_token(self, asked: dict[str, Any], page: Page, out: Collected) -> None:
+    async def _by_token(self, asked: dict[str, Any], first: Page, out: Collected) -> None:
         name = self._paging.token
         assert name is not None
         seen: set[str] = set()
+        page = first
         while (token := self._next(page)) is not None and page.more is not False:
             if token in seen:
                 out.cut = "the tool gave the same next page twice"
                 return
             seen.add(token)
-            following = await self._page({**asked, name: token})
+            following = await self._page({**asked, name: token}, first.header)
             if following is None:
                 out.cut = self._stopped()
                 return
@@ -164,7 +170,7 @@ class Collector:
             out.cut = "the tool says there are more records and gave no next page"
 
     async def _by_number(self, asked: dict[str, Any], first: Page, out: Collected) -> None:
-        paging, size = self._paging, len(first.rows)
+        paging, size = self._paging, first.cell_rows or len(first.rows)
         if paging.page:
             begins = first.number if first.number is not None else paging.first_page if paging.first_page is not None else 1
             name, start, step = paging.page, self._number(asked, paging.page, begins), 1
@@ -173,7 +179,7 @@ class Collector:
             name, start, step = paging.offset, self._start(asked), size
         known = self._pages_left(asked, first, start, size)
         if known is not None:
-            pages = await asyncio.gather(*(self._page({**asked, name: start + step * index}) for index in range(1, known + 1)))
+            pages = await asyncio.gather(*(self._page({**asked, name: start + step * index}, first.header) for index in range(1, known + 1)))
             for page in pages:
                 if page is None:
                     out.cut = self._stopped()
@@ -187,7 +193,7 @@ class Collector:
         previous, index = first, 0
         while True:
             index += 1
-            page = await self._page({**asked, name: start + step * index})
+            page = await self._page({**asked, name: start + step * index}, first.header)
             if page is None:
                 out.cut = self._stopped()
                 return

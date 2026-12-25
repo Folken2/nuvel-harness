@@ -28,6 +28,12 @@ prompt.
 - **Any server's paging, without a rule per server.** A next-page token, a page number (from 0
   or 1), an offset and the last record's id are read from the answer and from the tool's own parameters, by the names
   in common use. When the answer gives a total, the pages left are read side by side.
+- **A spreadsheet's rows are records too.** An answer that is rows of cells is read as a table
+  under its header row, below any title, and each record keeps its row number (`sheet_row`).
+  Which row is the header is read from the cells and can be wrong, so the answer's `check` says
+  which one was taken and shows the last record, which is often a total to leave out. A range
+  that ends at a row and is full (`A1:F100`) isn't called whole; `A:F` is. Amounts sent as
+  formatted text ("$1,200") stay text: have the source tool ask for unformatted values.
 - **A query can only read.** SQLite's authorizer refuses everything but SELECT and plain
   functions, on a database that is in memory and has no other attached; a query has a time
   limit and an answer has a size limit, and a cut answer says so.
