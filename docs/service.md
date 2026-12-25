@@ -30,6 +30,7 @@ settings and passes them in.
 - **`add_erasure_routes`** adds `DELETE /erasure/apps/{app}/users/{user}/sessions/{session}`
   and `DELETE /erasure/apps/{app}/users/{user}`. Each stops the runs it covers first, then
   erases, and answers with the counts (`{"sessions", "events", "user_states", "files"}`).
+  `forget` takes functions that drop what your own pieces hold in memory (`TableToolset.forget`).
 - **`asyncpg_uri`** turns a `postgres://` or `postgresql://` URI into
   `postgresql+asyncpg://` and drops `sslmode`, which asyncpg does not take.
 - **`session_db_kwargs`** checks a pooled connection before reusing it

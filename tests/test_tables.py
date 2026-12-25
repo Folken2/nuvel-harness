@@ -18,6 +18,7 @@ from google.genai import types
 
 from harness.files import FilesRule, set_rule
 from harness.files import conversation_files
+from harness.runs.registry import TASK_SESSION_MARK
 from harness.tables import CollectLimits, TableSettings, TableToolset
 from harness.tables.collect import Collected, Collector, ToolFailed
 from harness.tables.database import Database, QueryRefused, Table, table_name
@@ -343,7 +344,8 @@ def test_an_erased_conversations_tables_are_forgotten():
     app = _app()
     runner = InMemoryRunner(app=app)
     tables = next(tool for tool in app.root_agent.tools if isinstance(tool, TableToolset))
-    for session in ("one", "two", "three"):
+    task = f"one{TASK_SESSION_MARK}1"
+    for session in ("one", task, "two", "three"):
         _run([COLLECT], runner=runner, session=session)
 
     def has(session: str) -> bool:
@@ -351,7 +353,7 @@ def test_an_erased_conversations_tables_are_forgotten():
 
     tables.forget("probe", "u", "one")
     tables.forget("probe", "somebody else")
-    assert [has(session) for session in ("one", "two", "three")] == [False, True, True]
+    assert [has(session) for session in ("one", task, "two", "three")] == [False, False, True, True]
     tables.forget("probe", "u")
     assert [has(session) for session in ("two", "three")] == [False, False]
 

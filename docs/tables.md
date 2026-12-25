@@ -81,9 +81,9 @@ that tool's own parameters and calls it, or None. It is asked only for a name th
 have, and `may_collect` is asked about what it returns. Have it find only what this person may
 reach on this run.
 
-**Erasing a conversation.** Call `tables.forget(app_name, user_id, session_id)` where you erase one,
-or without the session for all of a person's. It drops what this process holds; the saved copies are
-conversation files and go with those.
+**Erasing a conversation.** Pass `tables.forget` to `add_erasure_routes(..., forget=[tables.forget])`.
+It drops what this process holds for the conversation and its background tasks, or for all of a
+person's; the saved copies are conversation files and go with those.
 
 | Name | What it is |
 | --- | --- |

@@ -21,6 +21,7 @@ from google.genai import types
 
 from ..files.conversation_files import keeps_files
 from ..files.layout import layout
+from ..runs.registry import TASK_SESSION_MARK
 from .database import Database, Table
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,12 @@ class TableStore:
         return database
 
     def forget(self, app_name: str, user_id: str, session_id: Optional[str]) -> None:
-        for key in [key for key in self._kept if key[:2] == (app_name, user_id) and session_id in (None, key[2])]:
+        def covered(key: tuple[str, str, str]) -> bool:
+            # A conversation's background tasks have sessions named after it.
+            mine = session_id is None or key[2] == session_id or key[2].startswith(f"{session_id}{TASK_SESSION_MARK}")
+            return key[:2] == (app_name, user_id) and mine
+
+        for key in [key for key in self._kept if covered(key)]:
             # Not closed here either: it goes with its last user.
             del self._kept[key]
             self._reading.pop(key, None)
