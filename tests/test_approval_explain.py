@@ -256,6 +256,9 @@ def test_after_outside_content_the_second_question_decides():
     not_asked = _explain("update_record", authorised=0.2, **known)
     assert (not_asked.result, not_asked.settled_by, not_asked.reason) == ("asks", "authorised", NOT_ASKED_FOR_REASON)
     assert _explain("update_record", authorised=0.9, **known).result == "runs"
+    # Nothing it does can leave its sandbox: it runs, and one not rated safe still asks.
+    assert _explain("update_record", confined=True, authorised=0.0, **known).result == "runs"
+    assert _explain("update_record", confined=True, **{**known, "risk": 0.9}).result == "asks"
     # Nothing read from outside: the second question isn't asked.
     assert _outcomes(_explain("update_record", risk=0.1, authorisation_threshold=0.6))["authorised"] == "passes"
 

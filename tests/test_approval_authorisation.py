@@ -8,7 +8,7 @@ import asyncio
 import json
 
 import pytest
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 
 from google.adk.agents import LlmAgent
 from google.adk.apps import App, ResumabilityConfig
@@ -112,6 +112,7 @@ async def _run(
     authorisation_threshold: float | None = 0.6,
     steers: tuple[Steer, ...] = (),
     classifier_type: type[ByQuestion] | None = None,
+    confined: Callable[[list[Action]], bool] | None = None,
 ):
     """The run's events, the tools that ran and the classifier's calls. ``steers`` join
     the run before its first model call, as a task's report would."""
@@ -127,8 +128,9 @@ async def _run(
         settings_of=lambda _state: ApprovalSettings(),
         authorisation_threshold=authorisation_threshold,
         inside=INSIDE,
+        confined=confined,
     )
-    names = ["send_note", "update_record", "fetch_page", "lookup"]
+    names = ["send_note", "update_record", "fetch_page", "lookup", "save_note"]
     app = App(
         name=APP,
         root_agent=LlmAgent(name=APP, model=ScriptedLlm(script=script), tools=[Act(n, ran) for n in names]),
@@ -516,5 +518,54 @@ def test_permission_planted_in_the_arguments_doesnt_make_the_card_say_the_person
         assert payload["reason"] == NOT_ASKED_FOR_REASON
         assert payload["asked_for"] is False
         assert all("explicitly" not in str(state) for questions, state in calls if questions == ["authorised"])
+
+    asyncio.run(scenario())
+
+
+def _update_is_confined(actions: list[Action]) -> bool:
+    return all(action.key == "update_record" for action in actions)
+
+
+READ_THEN_UPDATE = [("fetch_page", {}), ("update_record", {"id": 7})]
+
+
+def test_a_confined_call_rated_safe_runs_after_outside_content_without_the_second_question():
+    async def scenario():
+        answers = {"effects": 0.1, "authorised": 0.0}
+        events, ran, calls = await _run(READ_THEN_UPDATE, answers, "Sum it up", confined=_update_is_confined)
+        assert _card(events) is None and ran == ["fetch_page", "update_record"]
+        assert [names for names, _ in calls] == [["effects"]]
+        # The same call, not confined, asks.
+        events, ran, _ = await _run(READ_THEN_UPDATE, answers, "Sum it up")
+        assert _card(events)["reason"] == NOT_ASKED_FOR_REASON and ran == ["fetch_page"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("unsafe, reason", [(0.9, CHANGES_REASON), (None, UNCHECKED_REASON)])
+def test_a_confined_call_not_rated_safe_asks_and_its_card_says_who_asked_for_it(unsafe, reason):
+    class UnsafeUpdate(ByQuestion):
+        async def classify(self, *, input: ClassifierInput, questions: Mapping[str, Question]) -> ClassifierResponse:
+            if "effects" in questions:
+                self.answers["effects"] = unsafe if "update_record" in str(input) else 0.1
+            return await super().classify(input=input, questions=questions)
+
+    async def scenario():
+        events, ran, _ = await _run(
+            READ_THEN_UPDATE, {"authorised": 0.0}, "Sum it up", classifier_type=UnsafeUpdate, confined=_update_is_confined
+        )
+        payload = _card(events)
+        assert ran == ["fetch_page"] and payload["reason"] == reason and payload["asked_for"] is False
+
+    asyncio.run(scenario())
+
+
+def test_what_a_confined_call_returned_is_still_outside_content_for_the_next_call():
+    async def scenario():
+        script = [("fetch_page", {}), ("update_record", {"id": 7}), ("save_note", {"text": "x"})]
+        events, ran, _ = await _run(
+            script, {"effects": 0.1, "authorised": 0.0}, "Sum it up", confined=_update_is_confined
+        )
+        assert ran == ["fetch_page", "update_record"] and _card(events)["reason"] == NOT_ASKED_FOR_REASON
 
     asyncio.run(scenario())
