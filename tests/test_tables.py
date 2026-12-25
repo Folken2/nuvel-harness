@@ -13,7 +13,7 @@ from google.adk.agents import LlmAgent
 from google.adk.apps import App
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.runners import InMemoryRunner
-from google.adk.tools import FunctionTool
+from google.adk.tools import BaseTool, FunctionTool, ToolContext
 from google.genai import types
 
 from harness.files import FilesRule, set_rule
@@ -79,6 +79,52 @@ def test_a_list_is_read_to_its_end_once(answer: Any, schema: dict[str, Any]):
     assert collected.cut is None
 
 
+def _from(key: Optional[str]) -> int:
+    return int(key.removeprefix("R-")) if key else 0
+
+
+def _next(start: int) -> Optional[str]:
+    return f"R-{start + 5}" if start + 5 < 23 else None
+
+
+TEXT = {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "schema"),
+    [
+        # The token two levels down, and nothing at all on the last page.
+        (lambda a: {"results": _slice(s := _from(a.get("after"))), **({"paging": {"next": {"after": _next(s)}}} if _next(s) else {})}, _schema("after")),
+        # The list and what says how it pages, three levels down.
+        (lambda a: {"data": {"issues": {"nodes": _slice(s := _from(a.get("after"))), "pageInfo": {"hasNextPage": _next(s) is not None, "endCursor": _next(s)}}}}, _schema("after")),
+        (lambda a: {"results": _slice(s := _from(a.get("start_cursor"))), "next_cursor": _next(s), "has_more": _next(s) is not None}, _schema("start_cursor")),
+        # An id beside the list, which is not one record's.
+        (lambda a: {"channel_id": "C1", "messages": _slice(s := _from(a.get("cursor"))), "response_metadata": {"next_cursor": _next(s) or ""}}, _schema("cursor")),
+        # An offset that is a token.
+        (lambda a: {"records": _slice(s := _from(a.get("offset"))), **({"offset": _next(s)} if _next(s) else {})}, _schema(offset=TEXT)),
+        # The next page is asked for with the last record's id.
+        (lambda a: {"data": _slice(s := _from(a["starting_after"]) + 1 if a.get("starting_after") else 0), "has_more": s + 5 < 23}, _schema("starting_after")),
+    ],
+    ids=["nested token", "graph query", "start cursor", "id in the envelope", "offset token", "last id"],
+)
+@pytest.mark.parametrize("size", [{}, {"limit": {"type": "integer", "default": 5}}], ids=["no size", "size"])
+def test_the_ways_connected_apps_page(answer: Any, schema: dict[str, Any], size: dict[str, Any]):
+    collected, _ = _collect(answer, {"properties": {**schema["properties"], **size}})
+    assert _ids(collected) == [row["id"] for row in ROWS]
+    # A last page with nothing on it to say so is only known to be the last by its size.
+    assert collected.cut is None or not size
+
+
+def test_a_record_with_a_total_of_its_own_is_still_one_record():
+    page = page_of({"id": "inv_1", "total": 12, "lines": [{"sku": "A"}, {"sku": "B"}]})
+    assert [row["id"] for row in page.rows] == ["inv_1"] and page.more is False
+
+
+def test_an_answer_shorter_than_a_page_is_whole_though_it_does_not_say_so():
+    schema = _schema("cursor", limit={"type": "integer", "maximum": 50})
+    assert _collect(lambda a: {"items": ROWS}, schema)[0].cut is None
+
+
 def test_an_mcp_answer_is_read_from_its_text_or_its_structured_content():
     as_text = {"content": [{"type": "text", "text": json.dumps({"items": ROWS})}]}
     structured = {"content": [{"type": "text", "text": "23 items"}], "structuredContent": {"items": ROWS}}
@@ -97,6 +143,10 @@ def test_one_record_with_lines_is_a_record_not_a_list_of_its_lines():
     [
         (lambda a: {"items": _slice(0), "has_more": True}, _schema("status"), "takes no argument"),
         (lambda a: {"items": _slice(0), "total": 23}, _schema("status"), "takes no argument"),
+        (lambda a: {"value": _slice(0), "@odata.nextLink": "https://api.test/items?$skiptoken=1"}, _schema("filter"), "takes no argument"),
+        # As many as a page holds, and nothing says whether that is all.
+        (lambda a: {"items": _slice(0, a["limit"])}, _schema(limit={"type": "integer", "maximum": 10}), "only the first page"),
+        (lambda a: {"items": _slice(0)}, _schema("cursor"), "only the first page"),
         # The page asked for is ignored.
         (lambda a: {"items": _slice(0), "total": 23}, _schema("page"), "first page again"),
         (lambda a: _slice(0), _schema("page"), "same page twice"),
@@ -270,6 +320,40 @@ def test_one_call_per_row_of_another_table():
 def test_a_tool_the_product_does_not_allow_is_never_called():
     refused, = _run([("collect_records", {"tool": "delete_invoice", "table": "x", "arguments": {"invoice_id": "inv_1"}})])
     assert "can't be collected from" in refused["error"]
+
+
+def test_a_tool_no_toolset_lists_is_found_by_its_name_and_asked_about_like_any_other():
+    looked: list[str] = []
+
+    async def find(name: str, context: ToolContext) -> Optional[BaseTool]:
+        looked.append(f"{context.user_id}:{name}")
+        return {"BILLS_LIST": FunctionTool(list_invoices), "BILLS_DELETE": FunctionTool(delete_invoice)}.get(name)
+
+    tables = TableToolset([FunctionTool(get_customer)], may_collect=lambda tool, arguments: tool.name != "delete_invoice", find_tool=find)
+    runner = InMemoryRunner(app=App(name="probe", root_agent=LlmAgent(name="probe", model=Scripted(), tools=[tables])))
+    names = ("BILLS_LIST", "BILLS_DELETE", "BILLS_NONE", "get_customer")
+    listed, deleted, missing, _ = _run([("collect_records", {"tool": name, "table": "bills"}) for name in names], runner=runner)
+    assert listed["records"] == 60 and listed["whole_list"] is True
+    assert "can't be collected from" in deleted["error"] and "no tool 'BILLS_NONE'" in missing["error"]
+    # Never for a tool the sources have.
+    assert sorted(looked) == ["u:BILLS_DELETE", "u:BILLS_LIST", "u:BILLS_NONE"]
+
+
+def test_an_erased_conversations_tables_are_forgotten():
+    app = _app()
+    runner = InMemoryRunner(app=app)
+    tables = next(tool for tool in app.root_agent.tools if isinstance(tool, TableToolset))
+    for session in ("one", "two", "three"):
+        _run([COLLECT], runner=runner, session=session)
+
+    def has(session: str) -> bool:
+        return "rows" in _run([TOTAL], runner=runner, session=session)[0]
+
+    tables.forget("probe", "u", "one")
+    tables.forget("probe", "somebody else")
+    assert [has(session) for session in ("one", "two", "three")] == [False, True, True]
+    tables.forget("probe", "u")
+    assert [has(session) for session in ("two", "three")] == [False, False]
 
 
 def test_a_call_that_cannot_work_says_what_would():

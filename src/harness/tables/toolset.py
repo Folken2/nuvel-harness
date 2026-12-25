@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional, Union
 
@@ -39,6 +39,8 @@ _NAMES_SHOWN = 40
 
 # (the tool, the arguments of one call) -> whether that call may be made unasked.
 MayCollect = Callable[[BaseTool, Mapping[str, Any]], bool]
+# (a name the model gave, the call's context) -> the tool by that name, or None.
+FindTool = Callable[[str, ToolContext], Awaitable[Optional[BaseTool]]]
 
 
 @dataclass(frozen=True)
@@ -58,24 +60,37 @@ class TableToolset(BaseToolset):
 
     ``sources`` are the agent's own toolsets and tools, the same objects it is given; a
     toolset behind the tool gateway is given here unwrapped, so its lists can be collected
-    without being loaded first."""
+    without being loaded first.
+
+    ``find_tool`` is for tools no toolset lists, such as the ones a router runs by a name in
+    its arguments. It is asked for a name the sources don't have, once per collection, and
+    answers with a tool that has that tool's own parameters. ``may_collect`` is asked about
+    it like any other."""
 
     def __init__(
         self,
         sources: Sequence[Union[BaseToolset, BaseTool]],
         may_collect: MayCollect,
         settings: TableSettings = TableSettings(),
+        find_tool: Optional[FindTool] = None,
     ) -> None:
         super().__init__()
         self._sources = tuple(sources)
         self._may_collect = may_collect
         self._settings = settings
+        self._find_tool = find_tool
         self._store = TableStore(settings.conversations, settings.max_records)
         self._listed: OrderedDict[str, dict[str, BaseTool]] = OrderedDict()
         self._tools: list[BaseTool] = [DescribedTool(self.collect_records), DescribedTool(self.query_records)]
 
     async def get_tools(self, readonly_context: Optional[ReadonlyContext] = None) -> list[BaseTool]:
         return list(self._tools)
+
+    def forget(self, app_name: str, user_id: str, session_id: Optional[str] = None) -> None:
+        """Drops the tables this process holds for a conversation, or for all of a person's.
+
+        For when they are erased. What was saved as conversation files goes with those."""
+        self._store.forget(app_name, user_id, session_id)
 
     async def _source_tools(self, context: ToolContext) -> dict[str, BaseTool]:
         """The source tools by name, listed once per run."""
@@ -113,6 +128,8 @@ class TableToolset(BaseToolset):
             for_each: A SELECT over tables collected before. The tool is called once per row, with the row's columns as arguments (name them with AS); each record gets those columns as arg_<name>.
         """
         found = (await self._source_tools(tool_context)).get(tool)
+        if found is None and self._find_tool is not None:
+            found = await self._find_tool(tool, tool_context)
         if found is None:
             return {"error": f"There is no tool {tool!r} to collect from. Use the exact name of a tool that lists records."}
         schema = _schema_of(found)

@@ -108,14 +108,31 @@ class Collector:
             return out
         if first.total is not None and first.total <= self._start(asked) + len(first.rows):
             return out
-        if paging.token and first.token:
+        if paging.token and self._next(first):
             await self._by_token(asked, first, out)
         elif paging.page or paging.offset:
             await self._by_number(asked, first, out)
         elif first.more or first.total is not None:
             out.cut = "the tool says there are more records and takes no argument for the next page; narrow it with its filters"
+        elif self._may_be_full(asked, first):
+            out.cut = "this may be only the first page: the answer doesn't say whether there are more; ask for a larger page or narrow it with its filters"
         out.calls = self._calls - before
         return out
+
+    def _next(self, page: Page) -> Optional[str]:
+        """What the page after this one is asked for with."""
+        if self._paging.by_last_id:
+            return page.last_id if page.more else None
+        return page.token
+
+    def _may_be_full(self, asked: dict[str, Any], page: Page) -> bool:
+        """Whether an answer that says nothing of more records has as many as a page holds,
+        or holds an unknown number in a tool that pages."""
+        paging = self._paging
+        if page.more is not None or page.total is not None:
+            return False
+        size = self._number(asked, paging.size, paging.usual or 0)
+        return len(page.rows) >= size if size else paging.token is not None
 
     @staticmethod
     def _number(arguments: dict[str, Any], name: Optional[str], otherwise: int) -> int:
@@ -132,12 +149,12 @@ class Collector:
         name = self._paging.token
         assert name is not None
         seen: set[str] = set()
-        while page.token is not None and page.more is not False:
-            if page.token in seen:
+        while (token := self._next(page)) is not None and page.more is not False:
+            if token in seen:
                 out.cut = "the tool gave the same next page twice"
                 return
-            seen.add(page.token)
-            following = await self._page({**asked, name: page.token})
+            seen.add(token)
+            following = await self._page({**asked, name: token})
             if following is None:
                 out.cut = self._stopped()
                 return

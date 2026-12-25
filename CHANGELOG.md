@@ -52,7 +52,8 @@ figures below are from it, before and after.
   [docs/tables.md](docs/tables.md)). `collect_records` calls a list tool through all its
   pages and keeps the records as a table; `query_records` runs a read-only SELECT over the
   tables. The records never enter the prompt. A product says which calls may be collected
-  (`may_collect`): they don't pass the approval gate.
+  (`may_collect`): they don't pass the approval gate. `find_tool` collects from tools no
+  toolset lists, such as a router's, and `forget` drops an erased conversation's tables.
 - **A tool call written out as text is asked for again**, not left as the answer
   (`BadRepliesPlugin`, [docs/replies.md](docs/replies.md)).
 - **A benchmark on business tasks** (`benchmarks/business/`): thirteen tasks over a made-up

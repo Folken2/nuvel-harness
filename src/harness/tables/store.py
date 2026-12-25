@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Optional
 
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
@@ -55,6 +55,12 @@ class TableStore:
             # Not closed here: a query of its own may be running. It goes with its last user.
             self._reading.pop(oldest, None)
         return database
+
+    def forget(self, app_name: str, user_id: str, session_id: Optional[str]) -> None:
+        for key in [key for key in self._kept if key[:2] == (app_name, user_id) and session_id in (None, key[2])]:
+            # Not closed here either: it goes with its last user.
+            del self._kept[key]
+            self._reading.pop(key, None)
 
     async def put(self, context: ToolContext, name: str, rows: list[dict[str, Any]]) -> Table:
         """Adds a table. Raises ``ValueError`` when the conversation holds too many records."""
