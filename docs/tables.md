@@ -23,9 +23,10 @@ prompt.
   about every call before any is made. See the next section: it matters.
 - **A list that may be cut short is never called whole.** The answer has `whole_list`, and
   `not_whole_because` when it is false: a limit was reached, the tool gave the same page twice,
-  it counts more records than it gave, or it says there are more and takes no argument for them.
+  it counts more records than it gave, it says there are more and takes no argument for them, or
+  it gave as many as a page holds and doesn't say whether that is all.
 - **Any server's paging, without a rule per server.** A next-page token, a page number (from 0
-  or 1) and an offset are read from the answer and from the tool's own parameters, by the names
+  or 1), an offset and the last record's id are read from the answer and from the tool's own parameters, by the names
   in common use. When the answer gives a total, the pages left are read side by side.
 - **A query can only read.** SQLite's authorizer refuses everything but SELECT and plain
   functions, on a database that is in memory and has no other attached; a query has a time
@@ -73,10 +74,22 @@ agent = LlmAgent(..., tools=[tables, gateway.defer(crm), gateway.defer(billing),
 Give it the toolsets themselves, not what `gateway.defer` returns: a list can then be collected
 without loading its tool first.
 
+**Tools no toolset lists.** Some servers run hundreds of tools through one, a router that takes the
+real tool's name and arguments inside its own. Nothing lists those tools, so pass `find_tool`: given
+the name the model asked for and the call's context, it answers with a `BaseTool` that declares
+that tool's own parameters and calls it, or None. It is asked only for a name the sources don't
+have, and `may_collect` is asked about what it returns. Have it find only what this person may
+reach on this run.
+
+**Erasing a conversation.** Pass `tables.forget` to `add_erasure_routes(..., forget=[tables.forget])`.
+It drops what this process holds for the conversation and its background tasks, or for all of a
+person's; the saved copies are conversation files and go with those.
+
 | Name | What it is |
 | --- | --- |
-| `TableToolset(sources, may_collect, settings)` | The toolset with both tools. |
+| `TableToolset(sources, may_collect, settings, find_tool)` | The toolset with both tools; `forget` drops what it holds. |
 | `MayCollect` | `(tool, arguments) -> bool`: whether this call may be made unasked. |
+| `FindTool` | `(name, context) -> BaseTool or None`, awaited: a tool the sources don't list. |
 | `TableSettings` | Limits on a query's answer and time, on conversations and records kept; `collect`. |
 | `CollectLimits` | `max_calls`, `max_rows`, `max_seconds` and `at_once` for one collection. |
 

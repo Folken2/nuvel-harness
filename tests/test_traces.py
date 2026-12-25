@@ -25,6 +25,7 @@ from harness.traces.sending import to_protobuf
 from harness.traces.versions import tool_versions
 
 SECRET = "the quarterly figures"
+FORGOTTEN: list[tuple] = []
 AGENT = '''
 from google.adk.agents import LlmAgent
 from google.adk.apps import App
@@ -127,7 +128,7 @@ def run(agents, *, traces="default", streaming=True, erase=False, session="s1"):
         Stores(session_uri=None, connect_args=lambda uri: {}),
         tasks=lambda runs: None,
     )
-    add_erasure_routes(service.app, service.runs, NothingToErase())
+    add_erasure_routes(service.app, service.runs, NothingToErase(), forget=[lambda *whose: FORGOTTEN.append(whose)])
     with TestClient(service.app) as client:
         assert client.post(f"/apps/{name}/users/u1/sessions/{session}").status_code == 200
         body = {"appName": name, "userId": "u1", "sessionId": session, "streaming": streaming,
@@ -137,6 +138,12 @@ def run(agents, *, traces="default", streaming=True, erase=False, session="s1"):
         if erase:
             assert client.delete(f"/erasure/apps/{name}/users/u1/sessions/{session}").status_code == 200
     return service
+
+
+def test_an_erasure_drops_what_the_product_holds_in_memory(agents):
+    FORGOTTEN.clear()
+    run(agents, erase=True)
+    assert FORGOTTEN == [(agents[1], "u1", "s1")]
 
 
 def recorded(agents, **options):

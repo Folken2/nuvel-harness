@@ -14,13 +14,14 @@ import asyncio
 import json
 import logging
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Optional
 
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 
 from ..files.conversation_files import keeps_files
 from ..files.layout import layout
+from ..runs.registry import TASK_SESSION_MARK
 from .database import Database, Table
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,17 @@ class TableStore:
             # Not closed here: a query of its own may be running. It goes with its last user.
             self._reading.pop(oldest, None)
         return database
+
+    def forget(self, app_name: str, user_id: str, session_id: Optional[str]) -> None:
+        def covered(key: tuple[str, str, str]) -> bool:
+            # A conversation's background tasks have sessions named after it.
+            mine = session_id is None or key[2] == session_id or key[2].startswith(f"{session_id}{TASK_SESSION_MARK}")
+            return key[:2] == (app_name, user_id) and mine
+
+        for key in [key for key in self._kept if covered(key)]:
+            # Not closed here either: it goes with its last user.
+            del self._kept[key]
+            self._reading.pop(key, None)
 
     async def put(self, context: ToolContext, name: str, rows: list[dict[str, Any]]) -> Table:
         """Adds a table. Raises ``ValueError`` when the conversation holds too many records."""

@@ -272,12 +272,23 @@ async def database_answers(sessions: BaseSessionService) -> bool:
     return True
 
 
-def add_erasure_routes(app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser) -> None:
-    """Deleting a conversation or a person: their runs stop, then what is kept goes."""
+# (app name, user id, session id, or None for all of the person's) -> drops what it holds.
+Forget = Callable[[str, str, Optional[str]], None]
+
+
+def add_erasure_routes(
+    app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser, forget: Sequence[Forget] = ()
+) -> None:
+    """Deleting a conversation or a person: their runs stop, then what is kept goes.
+
+    ``forget`` is for what a product's own pieces hold in this process's memory, such as
+    ``TableToolset.forget``. Each is called once the runs have stopped, before the stores."""
 
     @app.delete("/erasure/apps/{app_name}/users/{user_id}/sessions/{session_id}")
     async def erase_conversation(app_name: str, user_id: str, session_id: str):
         runs.stop_all_of(app_name, user_id, session_id)
+        for drop in forget:
+            drop(app_name, user_id, session_id)
         erased = await eraser.erase_conversation(app_name, user_id, session_id)
         if (tracing := current_tracing()) is not None:
             await tracing.erase(app_name, user_id, session_id)
@@ -286,6 +297,8 @@ def add_erasure_routes(app: FastAPI, runs: RunRegistry, eraser: AgentDataEraser)
     @app.delete("/erasure/apps/{app_name}/users/{user_id}")
     async def erase_user(app_name: str, user_id: str):
         runs.stop_all_of(app_name, user_id)
+        for drop in forget:
+            drop(app_name, user_id, None)
         erased = await eraser.erase_user(app_name, user_id)
         if (tracing := current_tracing()) is not None:
             await tracing.erase(app_name, user_id)
