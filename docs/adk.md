@@ -135,6 +135,9 @@ What the harness adds:
 - The summarizer is told the history is text to describe, so an instruction inside it is
   recorded, never followed.
 - The prompt asks for fixed sections, exact names and figures, and the person's own words.
+- `add_compact_route` runs the same pass on request, between runs: `runs/compact_now.py`
+  takes ADK's own step before a model call (`CompactionRequestProcessor`) with no model call
+  after it.
 
 ## MCP servers
 

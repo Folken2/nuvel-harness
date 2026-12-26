@@ -17,8 +17,8 @@ settings and passes them in.
 
 - **`create_service`** builds ADK's own API server (`get_fast_api_app`, with ADK's web UI
   and A2A off) over the stores it is given, adds `GET /health` and the
-  run routes (see [runs](runs.md)), and returns `Service(app, runs)`: the FastAPI app and
-  its `RunRegistry`.
+  run routes (see [runs](runs.md)), and returns a `Service`: the FastAPI app, its
+  `RunRegistry` and the session store those routes read.
 - **`/health` answers 200 `{"status": "ok"}` only while the session database answers** a
   `select 1` within `HEALTH_TIMEOUT_SECONDS` (3 s), on the resume reader's engine, so it opens
   no pool of its own. Otherwise 503 `{"status": "down", "database": "down"}`, with the
@@ -31,6 +31,10 @@ settings and passes them in.
   and `DELETE /erasure/apps/{app}/users/{user}`. Each stops the runs it covers first, then
   erases, and answers with the counts (`{"sessions", "events", "user_states", "files"}`).
   `forget` takes functions that drop what your own pieces hold in memory (`TableToolset.forget`).
+- **`add_compact_route`** adds `POST /runs/.../compact`, which summarises a conversation's
+  older turns when the person asks (see [context](context.md)). It takes the `Service`, the
+  app's `EventsCompactionConfig` and, to record the call, the `StartReader` that
+  `LedgerPlugin` has.
 - **`asyncpg_uri`** turns a `postgres://` or `postgresql://` URI into
   `postgresql+asyncpg://` and drops `sslmode`, which asyncpg does not take.
 - **`session_db_kwargs`** checks a pooled connection before reusing it
@@ -201,6 +205,7 @@ the one built from `artifact_uri`. In the agent, use `LlmAgentWithoutIdentity` w
 | | `ServiceOptions` | What ADK's app is built with, besides the stores. |
 | | `Stores` | Session and artifact store URIs, and the engine's `connect_args`. |
 | | `add_erasure_routes` | The two `DELETE /erasure/...` routes. |
+| | `add_compact_route` | `POST /runs/.../compact`: older turns become a summary now. |
 | | `asyncpg_uri` | A Postgres URI as `postgresql+asyncpg://`, without `sslmode`. |
 | | `session_db_kwargs` | SQLAlchemy engine options for the session database. |
 | `erasure` | `AgentDataEraser` | Deletes a conversation's or a person's sessions, events and files. |

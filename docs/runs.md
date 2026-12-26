@@ -241,6 +241,16 @@ All under `/runs/apps/{app_name}/users/{user_id}/sessions/{session_id}`:
 | `POST /steer` | Body `{"id", "text"}`: a message for the running turn. | `202`, `400 invalid_body`, `409 no_run` |
 | `POST /stop` | Stops the run and its tasks. | `{"stopped": true}` or `false` |
 
+A product that wants a "compact now" button adds one more with `service.add_compact_route`:
+
+| Call | Does | Answers |
+| --- | --- | --- |
+| `POST /compact` | Body `{"state": {...}}`: summarises the session's older turns now. | `200` with `outcome`, `400 invalid_body`, `409 run_active`, `502` when the summarizer gave nothing |
+
+`outcome` is `compacted`, `nothing_to_compact` or `failed`. With `compacted` come `removed`,
+the sizes of what the summary took the place of (`context/prompt_parts.py`'s, in characters),
+and `summary`, the new summary's. The rules are in [context](context.md).
+
 A run's status is one of `reserved`, `running`, `finished`, `stopped`, `failed`.
 
 ## Test code that uses it
