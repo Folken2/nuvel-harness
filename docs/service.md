@@ -205,7 +205,7 @@ the one built from `artifact_uri`. In the agent, use `LlmAgentWithoutIdentity` w
 | | `ServiceOptions` | What ADK's app is built with, besides the stores. |
 | | `Stores` | Session and artifact store URIs, and the engine's `connect_args`. |
 | | `add_erasure_routes` | The two `DELETE /erasure/...` routes. |
-| | `add_compact_route` | `POST /runs/.../compact`: older turns become a summary now. |
+| | `add_compact_route` | `POST /runs/.../compact`: all up to the last reply becomes a summary now. |
 | | `asyncpg_uri` | A Postgres URI as `postgresql+asyncpg://`, without `sslmode`. |
 | | `session_db_kwargs` | SQLAlchemy engine options for the session database. |
 | `erasure` | `AgentDataEraser` | Deletes a conversation's or a person's sessions, events and files. |

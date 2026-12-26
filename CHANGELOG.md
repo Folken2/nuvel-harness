@@ -49,9 +49,9 @@ figures below are from it, before and after.
 ### Added
 
 - **A conversation can be compacted when the person asks** (`service.add_compact_route`,
-  [docs/context.md](docs/context.md)): `POST /runs/.../compact` turns its older turns into a
-  summary, keeps the latest one word for word, and says how much the summary took the place
-  of. `RunRegistry.held` keeps runs off the session meanwhile. `Service` now also has
+  [docs/context.md](docs/context.md)): `POST /runs/.../compact` turns it into a
+  summary up to the last reply, which stays word for word, and says how much the summary took
+  the place of. `RunRegistry.held` keeps runs off the session meanwhile. `Service` now also has
   `sessions`, the store its run routes read.
 - **An agent can work over a whole list without reading it** (`harness.tables`,
   [docs/tables.md](docs/tables.md)). `collect_records` calls a list tool through all its

@@ -1,9 +1,11 @@
 """Compaction when the person asks for it, between two runs.
 
 ADK compacts by itself after a run, once the history is long enough. This does the same
-work on request, whatever the size of the prompt: the older turns become a summary, by the
-app's own summarizer, and the latest turn stays as it was. The next run reads the summary,
-as after any compaction. Nothing is erased: the events stay in the session.
+work on request, whatever the size of the prompt: everything up to the agent's last reply
+becomes a summary, by the app's own summarizer, and that reply stays as it was. The latest
+turn's tool results go too, since they are often most of what fills a prompt; what the person
+said is carried in the summary word for word (context/summary_prompt.py). The next run reads
+the summary, as after any compaction. Nothing is erased: the events stay in the session.
 
 The session is held meanwhile (``RunRegistry.held``), so no run starts on a history that is
 about to change, and a session with a run going on is refused.
@@ -41,7 +43,7 @@ MIN_CHARS = 4_000
 
 class CompactOutcome(str, enum.Enum):
     COMPACTED = "compacted"
-    # Only the latest turn, or too little before it to be worth a summary.
+    # Too little before the last reply to be worth a summary.
     NOTHING_TO_COMPACT = "nothing_to_compact"
     # The summarizer gave none. The history is as it was.
     FAILED = "failed"
@@ -95,16 +97,18 @@ class _Judged(BaseEventsSummarizer):
         return event
 
 
-def _latest_turn_size(session: Session) -> int:
-    """How many events the latest turn has, from the person's message on."""
+def _last_reply_size(session: Session) -> int:
+    """How many events come after the last tool result or message of the person's: the reply, or
+    a call still waiting for an answer. At least one, and ADK keeps a call with its result, so
+    a turn that ended on a question keeps the question."""
     size = 0
     for event in reversed(get_active_events(session.events)):
         if event.actions and event.actions.compaction:
             continue
-        size += 1
-        if is_user_message(event):
+        if event.get_function_responses() or is_user_message(event):
             break
-    return size
+        size += 1
+    return max(size, 1)
 
 
 async def compact_now(
@@ -114,11 +118,10 @@ async def compact_now(
     config: EventsCompactionConfig,
     start: Optional[RunStart] = None,
 ) -> CompactResult:
-    """Summarises the session's older turns. Raises ``RunActive`` while a run is going on.
+    """Summarises the session up to its last reply. Raises ``RunActive`` while a run is going on.
 
-    ``config`` is the app's compaction config: its summarizer writes the summary, and the
-    latest turn stays word for word up to its ``event_retention_size`` events, so one very
-    long turn can be compacted too. ``start`` is whose ledger entry the call goes under;
+    ``config`` is the app's compaction config: its summarizer writes the summary. Its triggers and
+    ``event_retention_size`` are for compaction by itself and aren't read. ``start`` is whose ledger entry the call goes under;
     without it the call isn't recorded.
     """
     if config.summarizer is None:
@@ -129,9 +132,7 @@ async def compact_now(
         if session is None:
             return CompactResult(CompactOutcome.NOTHING_TO_COMPACT)
         judged = _Judged(config.summarizer, summary_texts(session.events))
-        kept = _latest_turn_size(session)
-        if config.event_retention_size is not None:
-            kept = min(kept, config.event_retention_size)
+        kept = _last_reply_size(session)
         before = current_run_ledger()
         set_run_ledger(_run_ledger(start))
         try:
