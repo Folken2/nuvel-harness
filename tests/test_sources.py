@@ -183,6 +183,14 @@ def test_a_record_is_checked_where_it_comes_in():
 def test_the_instruction_teaches_the_marker_it_checks():
     assert "[1]" in CITE_INSTRUCTION and CITE_KEY in CITE_INSTRUCTION
     assert find_markers(CITE_INSTRUCTION) != []
+    assert "[2 p.14]" in CITE_INSTRUCTION and 2 in find_markers(CITE_INSTRUCTION)
+
+
+def test_a_marker_may_name_a_page():
+    assert find_markers("Revenue fell [2 p.14], costs too [2 p. 3][5].") == [2, 2, 5]
+    # Not a page: the marker is left as text.
+    assert find_markers("[2 p.] [2 page 4] [2p.4] [2 p.x]") == []
+    assert check_markers("[1 p.9] [4 p.2]", known=3) == check_markers("[1] [4]", known=3)
 
 
 def test_code_is_found_the_way_markdown_finds_it():
