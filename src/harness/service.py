@@ -7,6 +7,8 @@ A product's start-up reads its settings and calls these, then adds what is its o
   and the run routes (runs/routes.py), and returns the app with its run registry.
 - ``add_erasure_routes`` adds the two routes that delete what the agent keeps for a
   conversation or a person (erasure.py).
+- ``add_compact_route`` adds the route that summarises a conversation's older turns when
+  the person asks (runs/compact_now.py).
 - ``asyncpg_uri`` and ``session_db_kwargs`` say how the session database is reached.
 """
 
@@ -20,8 +22,9 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from google.adk.apps.app import EventsCompactionConfig
 from google.adk.artifacts import BaseArtifactService
 from google.adk.cli.fast_api import get_fast_api_app
 from google.adk.cli.service_registry import get_service_registry
@@ -30,7 +33,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from .erasure import AgentDataEraser
-from .runs.registry import RunRegistry
+from .ledger.context import StartReader
+from .runs.compact_now import CompactOutcome, as_answer, compact_now
+from .runs.registry import RunActive, RunRegistry
+from .runs.routes import BASE as RUNS_BASE
 from .runs.routes import add_run_routes
 from .runs.tasks import TaskBoard
 from .traces.options import TraceOptions
@@ -44,7 +50,7 @@ logger = logging.getLogger(__name__)
 # check that never returns (a platform's own probe gives up sooner or later).
 HEALTH_TIMEOUT_SECONDS = 3.0
 
-__all__ = ["Service", "ServiceOptions", "Stores", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
+__all__ = ["Service", "ServiceOptions", "Stores", "add_compact_route", "add_erasure_routes", "asyncpg_uri", "create_service", "session_db_kwargs"]
 
 
 def asyncpg_uri(uri: str) -> str:
@@ -176,6 +182,8 @@ class Service:
     runs: RunRegistry
     # None when the options say so.
     tracing: Optional[Tracing] = None
+    # The store the run routes read: ADK's own sessions, over a pool of its own.
+    sessions: Optional[BaseSessionService] = None
 
 
 _TRACE_PLUGIN = "harness.plugins.traces.TracePlugin"
@@ -254,7 +262,7 @@ def create_service(
 
     runs = RunRegistry(max_live_runs=options.max_live_runs)
     add_run_routes(app, runs, run_sessions, tasks(runs), options.safe_to_repeat)
-    return Service(app, runs, tracing)
+    return Service(app, runs, tracing, run_sessions)
 
 
 async def database_answers(sessions: BaseSessionService) -> bool:
@@ -303,3 +311,32 @@ def add_erasure_routes(
         if (tracing := current_tracing()) is not None:
             await tracing.erase(app_name, user_id)
         return erased.as_dict()
+
+
+def add_compact_route(
+    service: Service, config: EventsCompactionConfig, read_start: Optional[StartReader] = None
+) -> None:
+    """``POST /runs/.../compact``: the session's older turns become a summary now.
+
+    ``config`` is what ``events_compaction`` gave the app. The body is ``{"state": {...}}``,
+    the state a turn would start with; ``read_start`` reads whose ledger entry the summary's
+    call goes under from it, as ``LedgerPlugin`` does for a run."""
+    sessions = service.sessions
+    if sessions is None:
+        raise ValueError("the service has no session store")
+
+    @service.app.post(f"{RUNS_BASE}/compact")
+    async def compact(app_name: str, user_id: str, session_id: str, request: Request) -> JSONResponse:
+        try:
+            state = (await request.json())["state"]
+        except (ValueError, KeyError, TypeError):
+            state = None
+        if not isinstance(state, dict):
+            return JSONResponse({"error": "invalid_body"}, status_code=400)
+        start = read_start(state) if read_start else None
+        try:
+            result = await compact_now(service.runs, sessions, (app_name, user_id, session_id), config, start)
+        except RunActive:
+            return JSONResponse({"error": "run_active"}, status_code=409)
+        status = 502 if result.outcome is CompactOutcome.FAILED else 200
+        return JSONResponse(as_answer(result), status_code=status)

@@ -189,17 +189,33 @@ class RunRegistry:
             raise ValueError(f"max_live_runs must be at least 1, got {max_live_runs}")
         self._runs: dict[RunKey, Run] = {}
         self._max_live_runs = max_live_runs
+        self._held: set[RunKey] = set()
 
     def live_runs(self) -> int:
         """The runs counted against ``max_live_runs``: live, and not a background task."""
         return sum(1 for key, run in self._runs.items() if run.status.active and not _is_task(key))
 
-    def reserve(self, key: RunKey) -> Run:
-        """Claims the session before the web app's own steps, so a Stop has a target."""
+    def _refuse_if_taken(self, key: RunKey) -> None:
         self._forget_lapsed()
         existing = self._runs.get(key)
-        if existing and existing.status.active:
+        if key in self._held or (existing and existing.status.active):
             raise RunActive()
+
+    @contextlib.contextmanager
+    def held(self, key: RunKey) -> Iterator[None]:
+        """Keeps runs off the session while something else changes its history
+        (./compact_now.py). Raises RunActive when it has a run, or is held already. Not a
+        run itself: whoever asks how the session's last run went still gets that one."""
+        self._refuse_if_taken(key)
+        self._held.add(key)
+        try:
+            yield
+        finally:
+            self._held.discard(key)
+
+    def reserve(self, key: RunKey) -> Run:
+        """Claims the session before the web app's own steps, so a Stop has a target."""
+        self._refuse_if_taken(key)
         if (
             self._max_live_runs is not None
             and not _is_task(key)
@@ -212,10 +228,7 @@ class RunRegistry:
 
     def restore(self, key: RunKey, started_at: float) -> Run:
         """A run back after a restart: as it began, already under way."""
-        self._forget_lapsed()
-        existing = self._runs.get(key)
-        if existing and existing.status.active:
-            raise RunActive()
+        self._refuse_if_taken(key)
         run = Run(id=str(uuid.uuid4()), status=RunStatus.RUNNING, started_at=started_at)
         self._runs[key] = run
         return run

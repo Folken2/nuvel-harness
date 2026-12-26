@@ -40,6 +40,19 @@ How this compares with ADK's own `ContextFilterPlugin` and summarizer is in [adk
   person wants, Instructions and preferences, Decisions, Work done, What was found, Current
   state, Next steps, Open questions.
 
+### Compaction on request (`service.add_compact_route`)
+
+- **The same summary, when the person asks.** ADK's own pass runs with the app's summarizer,
+  whatever the size of the prompt. It never parts a call from its result, leaves rewound
+  turns out and carries the last summary on.
+- **The latest turn stays word for word**, up to the config's `event_retention_size` events,
+  so one very long turn can be compacted too.
+- **No call for nothing.** With under 4,000 characters (`MIN_CHARS`) to summarise the model
+  isn't asked, and a summary longer than what it replaces is dropped.
+- **The session is held meanwhile.** With a run going on it is refused, and no run starts
+  until it is done (`RunRegistry.held`). A failure leaves the history as it was
+  (`tests/test_compact_now.py`).
+
 ### Old tool results (`MaskSettings`)
 
 Applied by `OldResultsPlugin` before each model call.
