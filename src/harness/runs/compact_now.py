@@ -17,17 +17,13 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
-from google.adk.agents.base_agent import BaseAgent
+from google.adk.agents import InvocationContext, LlmAgent
 from google.adk.apps.app import EventsCompactionConfig
 from google.adk.apps.base_events_summarizer import BaseEventsSummarizer
-
-# ADK's own pass, which has no public name: it picks what to summarise (never a call without
-# its result, never a rewound turn), carries the last summary on and appends the new one.
-# Pinned in tests/test_compact_now.py.
-from google.adk.apps.compaction import _run_compaction_for_token_threshold_config
 from google.adk.events import Event, get_active_events
+from google.adk.flows.llm_flows.compaction import CompactionRequestProcessor
 from google.adk.models import LlmRequest
 from google.adk.sessions import BaseSessionService, Session
 from google.genai import types
@@ -139,17 +135,26 @@ async def compact_now(
         before = current_run_ledger()
         set_run_ledger(_run_ledger(start))
         try:
-            await _run_compaction_for_token_threshold_config(
-                config=EventsCompactionConfig(summarizer=judged, token_threshold=1, event_retention_size=kept),
-                session=session,
-                session_service=sessions,
-                # Read only to build a summarizer when the config has none.
-                agent=cast(BaseAgent, None),
-            )
+            await _adks_pass(session, sessions, EventsCompactionConfig(summarizer=judged, token_threshold=1, event_retention_size=kept))
         finally:
             await meter.drain()
             set_run_ledger(before)
         return judged.result
+
+
+async def _adks_pass(session: Session, sessions: BaseSessionService, config: EventsCompactionConfig) -> None:
+    """The step ADK takes before a model call: it picks what to summarise (never a call without
+    its result, never a rewound turn), carries the last summary on and appends the new one."""
+    context = InvocationContext(
+        session_service=sessions,
+        invocation_id=Event.new_id(),
+        # The step wants an agent, for its name. No agent runs here.
+        agent=LlmAgent(name="compaction"),
+        session=session,
+        events_compaction_config=config,
+    )
+    async for _ in CompactionRequestProcessor().run_async(context, LlmRequest()):
+        pass
 
 
 def _run_ledger(start: Optional[RunStart]) -> Optional[RunLedger]:

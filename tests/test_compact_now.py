@@ -1,7 +1,4 @@
-"""Compaction on request: what is summarised, what stays, and what the caller is told.
-
-Through ADK's own pass, which has no public name: an upgrade that moves it fails here.
-"""
+"""Compaction on request: what is summarised, what stays, and what the caller is told."""
 
 from __future__ import annotations
 
