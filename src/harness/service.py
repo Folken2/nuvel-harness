@@ -316,7 +316,7 @@ def add_erasure_routes(
 def add_compact_route(
     service: Service, config: EventsCompactionConfig, read_start: Optional[StartReader] = None
 ) -> None:
-    """``POST /runs/.../compact``: the session's older turns become a summary now.
+    """``POST /runs/.../compact``: the session up to its last reply becomes a summary now.
 
     ``config`` is what ``events_compaction`` gave the app. The body is ``{"state": {...}}``,
     the state a turn would start with; ``read_start`` reads whose ledger entry the summary's

@@ -245,7 +245,7 @@ A product that wants a "compact now" button adds one more with `service.add_comp
 
 | Call | Does | Answers |
 | --- | --- | --- |
-| `POST /compact` | Body `{"state": {...}}`: summarises the session's older turns now. | `200` with `outcome`, `400 invalid_body`, `409 run_active`, `502` when the summarizer gave nothing |
+| `POST /compact` | Body `{"state": {...}}`: summarises the session up to its last reply now. | `200` with `outcome`, `400 invalid_body`, `409 run_active`, `502` when the summarizer gave nothing |
 
 `outcome` is `compacted`, `nothing_to_compact` or `failed`. With `compacted` come `removed`,
 the sizes of what the summary took the place of (`context/prompt_parts.py`'s, in characters),

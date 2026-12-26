@@ -45,8 +45,9 @@ How this compares with ADK's own `ContextFilterPlugin` and summarizer is in [adk
 - **The same summary, when the person asks.** ADK's own pass runs with the app's summarizer,
   whatever the size of the prompt. It never parts a call from its result, leaves rewound
   turns out and carries the last summary on.
-- **The latest turn stays word for word**, up to the config's `event_retention_size` events,
-  so one very long turn can be compacted too.
+- **The last reply stays word for word**, and everything before it goes, the latest turn's
+  tool results included: they are often most of a prompt. The person's latest messages are
+  carried after the summary as they wrote them. A turn that ended on a question keeps it.
 - **No call for nothing.** With under 4,000 characters (`MIN_CHARS`) to summarise the model
   isn't asked, and a summary longer than what it replaces is dropped.
 - **The session is held meanwhile.** With a run going on it is refused, and no run starts

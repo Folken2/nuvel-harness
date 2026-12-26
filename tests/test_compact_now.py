@@ -58,8 +58,8 @@ def summarizer(**fields) -> Summarizer:
     return Summarizer(model="summary", seen=[], entries=[], **fields)
 
 
-def config(model: Summarizer, retention: int = 20):
-    return events_compaction(CompactionSettings(interval=50, overlap=1, token_threshold=10**9, retention=retention), lambda: model)
+def config(model: Summarizer):
+    return events_compaction(CompactionSettings(interval=50, overlap=1, token_threshold=10**9, retention=20), lambda: model)
 
 
 def said(author: str, turn: str, *parts: types.Part) -> Event:
@@ -91,16 +91,16 @@ async def summaries(sessions: InMemorySessionService) -> list[Event]:
     return [event for event in session.events if event.actions.compaction]
 
 
-def compact(events: list[Event], model: Summarizer, **options):
+def compact(events: list[Event], model: Summarizer):
     async def scenario():
         sessions = await stored(events)
-        result = await compact_now(RunRegistry(), sessions, KEY, config(model, **options))
+        result = await compact_now(RunRegistry(), sessions, KEY, config(model))
         return result, sessions
 
     return asyncio.run(scenario())
 
 
-def test_the_next_call_reads_the_summary_and_the_latest_turn_word_for_word():
+def test_the_next_call_reads_the_summary_and_the_last_reply_word_for_word():
     model, chat = summarizer(), Reads(model="chat", texts=[])
 
     async def scenario():
@@ -119,7 +119,9 @@ def test_the_next_call_reads_the_summary_and_the_latest_turn_word_for_word():
     assert "It turns at six." not in model.seen[0]
     assert LONG not in chat.texts
     assert any("They spoke of the harbour." in text for text in chat.texts)
-    assert ["and the tide?", "It turns at six.", "thanks"] == chat.texts[-3:]
+    # The person's own words, carried after the summary; then the reply, then the new message.
+    assert any("and the tide?" in text for text in chat.texts[:-2])
+    assert chat.texts[-2:] == ["It turns at six.", "thanks"]
 
 
 def test_it_says_what_the_summary_took_the_place_of_by_part():
@@ -128,7 +130,7 @@ def test_it_says_what_the_summary_took_the_place_of_by_part():
         summarizer(),
     )
 
-    assert result.removed.messages == len("look it up") + len("found it")
+    assert result.removed.messages == len("look it up") + len("found it") + len("thanks")
     assert result.removed.tool_use >= len(LONG)
     [event] = asyncio.run(summaries(sessions))
     assert result.summary == sum(len(part.text) for part in event.actions.compaction.compacted_content.parts)
@@ -150,7 +152,22 @@ def test_a_second_time_takes_in_the_first_summary_and_counts_it_as_one():
     assert second.removed.summary == first.summary
 
 
-def test_only_the_latest_turn_is_nothing_to_compact_and_no_call_is_made():
+def test_the_latest_turns_tool_results_go_too_and_its_reply_stays():
+    # One turn that read a lot, as most long prompts are.
+    result, sessions = compact([*turn("t1", "look it up"), *tool_step("t1", "c1", LONG), *tool_step("t1", "c2", LONG), said("agent", "t1", types.Part(text="found it"))], summarizer())
+    assert result.outcome is CompactOutcome.COMPACTED
+    assert result.removed.tool_use >= 2 * len(LONG)
+    [event] = asyncio.run(summaries(sessions))
+    assert event.actions.compaction.end_timestamp == 1_004.0
+
+
+def test_a_turn_that_ended_on_a_question_keeps_the_question():
+    _, sessions = compact([*turn("t1", "look it up"), *tool_step("t1", "c1", LONG), *tool_step("t1", "ask", "waiting")], summarizer())
+    [event] = asyncio.run(summaries(sessions))
+    assert event.actions.compaction.end_timestamp == 1_002.0
+
+
+def test_only_a_reply_after_a_short_message_is_nothing_to_compact_and_no_call_is_made():
     model = summarizer()
     result, sessions = compact(turn("t1", "tell me", LONG), model)
     assert result.outcome is CompactOutcome.NOTHING_TO_COMPACT
@@ -161,17 +178,6 @@ def test_too_little_to_be_worth_a_summary_makes_no_call():
     model = summarizer()
     result, _ = compact([*turn("t1", "hi", "x" * (MIN_CHARS - 10)), *turn("t2", "bye", "bye")], model)
     assert result.outcome is CompactOutcome.NOTHING_TO_COMPACT and model.seen == []
-
-
-def test_one_very_long_turn_is_compacted_up_to_the_events_kept_and_no_call_loses_its_result():
-    steps = [event for n in range(6) for event in tool_step("t1", f"c{n}", f"result {n} " + LONG)]
-    # Three events from the end is between a call and its result: the pair stays together.
-    result, sessions = compact([*turn("t1", "research it"), *steps, said("agent", "t1", types.Part(text="done"))], summarizer(), retention=2)
-
-    assert result.outcome is CompactOutcome.COMPACTED
-    [event] = asyncio.run(summaries(sessions))
-    # Message, then six pairs from second 1: the fifth pair's result is event 10.
-    assert event.actions.compaction.end_timestamp == 1_010.0
 
 
 @pytest.mark.parametrize("model", [summarizer(fails=True), summarizer(text=None)], ids=["raises", "says nothing"])
