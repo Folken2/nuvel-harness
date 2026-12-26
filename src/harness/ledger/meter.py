@@ -263,6 +263,8 @@ def finish(
     duration = int((time.monotonic() - started) * 1000)
     raw = llm_response.usage_metadata.model_dump(exclude_none=True) if llm_response.usage_metadata else None
     failed = bool(llm_response.error_code)
+    # Measured for the turn's own calls only: an advisor's or a summary's prompt is another.
+    prompt_parts = run.prompt_parts if metering_turn_call() else None
 
     async def values() -> dict[str, Any]:
         rates = await _rates(writer, run, kind, model)
@@ -287,6 +289,7 @@ def finish(
             error_code=str(llm_response.error_code) if failed else None,
             error_message=None,
             output_count=output_count,
+            prompt_parts=prompt_parts,
         )
 
     # Every settled call moves the person's meters, so each one is announced.

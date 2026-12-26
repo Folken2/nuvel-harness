@@ -34,7 +34,8 @@ The constraints, each stated in the plugin's source:
 | `LedgerPlugin` | before `CacheUsagePlugin`, and after any plugin of the product's that puts the provider's reported cost on the response's `custom_metadata` |
 | `ProgressReminderPlugin` | after every plugin that rewrites or adds to the request's messages (`SteeringPlugin`, `OldResultsPlugin`, `ContextBudgetPlugin`), so it counts what the model will see; before `PrefixWatchPlugin` |
 | `PrefixWatchPlugin` | last among the before-model callbacks, after every plugin that changes the request, except `RunMeterPlugin` |
-| `RunMeterPlugin` | right after `PrefixWatchPlugin`, and after `RunLimits` and every plugin that adds to the request's messages, so the meter is the last message. The watch compares requests without it: the meter lies past the cache point and is never sent again |
+| `PromptPartsPlugin` | after every plugin that changes the request, except `RunMeterPlugin`; beside `PrefixWatchPlugin`, in either order |
+| `RunMeterPlugin` | after `PrefixWatchPlugin`, and after `RunLimits` and every plugin that adds to the request's messages, so the meter is the last message. The watch compares requests without it: the meter lies past the cache point and is never sent again |
 | `SourcesPlugin` | before `ToolResultLimitPlugin`, so the numbers are at the start of a result before it is cut |
 | `ToolResultLimitPlugin` | last: any after-tool callback after it would miss every result it changes |
 
@@ -204,6 +205,16 @@ memory; a restart logs `first` again. A digest is only ever compared with one ma
 in the same process, and a tool result is digested once, not at every call it is still in
 the request for. Callback: `before_model_callback`. Returns nothing.
 See [context](context.md) and `tests/test_prefix_watch.py`.
+
+### `PromptPartsPlugin()`
+
+Measures what each model call's prompt is made of: the instruction, the tools, the summary
+of older turns, the messages, and the tool calls with their results, in characters; pictures
+and files as counts. The sizes go in the call's ledger row, as `details.prompt_parts`
+([ledger](ledger.md)). The provider's token count is for the whole prompt, so a product
+shares it out by these sizes, and each part is an estimate. No text is kept. Callback:
+`before_model_callback`. Returns nothing; with no ledger on the run it does nothing. See
+`tests/test_prompt_parts.py`.
 
 ### `ProgressReminderPlugin(settings=ReminderSettings())`
 
@@ -415,6 +426,7 @@ start reader ([ledger](ledger.md)). The order snippet above shows a realistic se
 | `OldResultsPlugin` | Sends older tool results as previews once the prompt nears its limit ([context](context.md)). |
 | `PlanFieldPlugin` | Lets the agent's tool calls carry the plan ([tools](tools.md)). |
 | `PrefixWatchPlugin` | Logs where each call's prompt first differs from the last one's. |
+| `PromptPartsPlugin` | Puts what each call's prompt was made of on its ledger row. |
 | `RunCosts` | How `RunLimits` prices calls and finds a turn's ceiling. |
 | `RunLimits` | Pauses a run at its step, cost or time ceiling, after one last summing-up call. `standing(run_id, state)` returns what the run has used and its ceiling. |
 | `RunMeterPlugin` | Shows the model what its run has used of its limits, past the cache point. |
