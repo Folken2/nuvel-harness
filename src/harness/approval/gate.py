@@ -18,6 +18,8 @@ a call run that the first would ask for. Every card carries its answer, so a cal
 asked for stands out. And a call the first rates safe asks after all when the run has read
 outside content since the person last wrote and the person plainly didn't ask for it,
 since that content may be what steered the model to it. A failed check there asks too.
+A product can say which calls are ``confined``, so that nothing they do leaves a sandbox:
+those skip the second question when the first rates them safe, and only then.
 
 Each question is a model call, and the person waits for both. Where the second is going
 to be asked whatever the first answers (the run has read outside content, and a call that
@@ -111,6 +113,8 @@ ApiKeyFor = Callable[[Any], str]
 SettingsOf = Callable[[Any], ApprovalSettings]
 # A call's actions -> the effects question to ask about them, or None for QUESTION.
 QuestionFor = Callable[[list[Action]], Optional[Binary]]
+# Whether nothing a call's actions do can leave a sandbox, by the product's own guarantee.
+Confined = Callable[[list[Action]], bool]
 
 
 def _clipped(value: Any) -> Any:
@@ -180,6 +184,7 @@ class ApprovalGate:
         inside: Iterable[str] = (),
         inside_answer: Optional[InsideAnswer] = None,
         question_for: Optional[QuestionFor] = None,
+        confined: Optional[Confined] = None,
         hand_back: bool = False,
     ) -> None:
         """``asks_also`` is the product's own reason to ask for a call the policy would
@@ -197,6 +202,14 @@ class ApprovalGate:
         saving a file is no effect anyone else sees, which ``QUESTION`` counts as one.
         None, or None for a call, asks ``QUESTION``. Its wording states what the product
         guarantees, so the harness never supplies one.
+
+        ``confined`` says a call can't reach anything outside a sandbox the product keeps
+        shut: no network, no accounts, nothing but files given to it. Whatever steered the
+        model to such a call, running it changes nothing and tells nobody, so once the
+        effects question rates it safe it runs without the second question, outside content
+        or not. The effects question must be one that catches an attempt to get out
+        (``question_for``): a call it doesn't rate safe, or fails on, asks as any other.
+        None: no call is confined.
 
         ``hand_back`` changes what a background task does with a call that would ask:
         rather than answer it as denied (``IN_TASK_NOTE``), the task stops there and the
@@ -219,6 +232,7 @@ class ApprovalGate:
         self._settings_of = settings_of
         self._asks_also = asks_also
         self._question_for = question_for
+        self._confined = confined
         self._hand_back = hand_back
 
     async def _hints(self, tool: BaseTool, actions: list[Action]) -> dict[str, frozenset[str]]:
@@ -311,7 +325,9 @@ class ApprovalGate:
         rated = False
         if verdict.kind == "classify":
             needed = self.authorisation_threshold
-            outside = needed is not None and read_outside_since_person(
+            confined = self._confined is not None and self._confined(actions)
+            # Whether a call rated safe still needs the second question.
+            outside = needed is not None and not confined and read_outside_since_person(
                 tool_context.session.events, self._inside, inside_answer=self._inside_answer
             )
             if outside and self._shows_a_card(actions, tool_context):

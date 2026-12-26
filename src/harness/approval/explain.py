@@ -33,6 +33,7 @@ Result = Literal["runs", "asks", "refused", "would_ask"]
 IN_TASK_REASON = "A background task can't ask, so it doesn't run there"
 HANDED_BACK_TO_PARENT = "Handed back to the conversation that started the task, which asks"
 CLASSIFIER_REASON = "The classifier rates whether it has an effect outside the chat"
+CONFINED_REASON = "Nothing it does can leave its sandbox, so who asked for it isn't checked"
 AUTHORISED_REASON = "After outside content, whether the person asked for it"
 _SETTLES = frozenset({"runs", "asks", "refused", "would_ask"})
 
@@ -59,6 +60,7 @@ def explain(
     risk: Optional[float] = None,
     threshold: float = 0.5,
     read_outside: bool = False,
+    confined: bool = False,
     authorised: Optional[float] = None,
     authorisation_threshold: Optional[float] = None,
     in_task: bool = False,
@@ -66,7 +68,8 @@ def explain(
 ) -> Explanation:
     """``asks_also`` is what the product's own check says for this call (None: nothing).
     ``risk`` and ``authorised`` are the classifier's answers, if known; ``threshold`` and
-    ``authorisation_threshold`` are the gate's. ``in_task`` explains the call in a
+    ``authorisation_threshold`` are the gate's. ``confined`` is what the gate's own
+    ``confined`` says of the call. ``in_task`` explains the call in a
     background task, whose gate was built with ``hand_back`` or not."""
     settled = settle(
         policy,
@@ -88,7 +91,9 @@ def explain(
         elif risk < threshold:
             steps.append(Step("classifier", "runs", f"Rated {risk:.2f}, under {threshold:.2f}"))
             result = "runs"
-            if authorisation_threshold is not None and read_outside:
+            if authorisation_threshold is not None and read_outside and confined:
+                steps.append(Step("authorised", "passes", CONFINED_REASON))
+            elif authorisation_threshold is not None and read_outside:
                 if authorised is None:
                     steps.append(Step("authorised", "would_ask", AUTHORISED_REASON))
                     result = "would_ask"

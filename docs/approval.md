@@ -46,6 +46,14 @@ The gate can ask two questions about a call, each answered by a classifier:
   given to it, say); only that answer is excused, never what the run read before it. A task's report counts as outside when the task read any tool
   not in `inside`, and it doesn't end the search: what the run read before the report still
   counts.
+- **A call that can't leave its sandbox isn't asked about for that.** A product can pass
+  `confined`, which says that nothing a call does reaches outside a sandbox it keeps shut (no
+  network, no accounts, only the files given to it). Once the effects question rates such a
+  call safe it runs, whoever asked for it: a planted instruction gains nothing from a
+  computation. It skips only the authorised question. The effects question is still asked, and
+  a call it rates risky or fails on asks, so give those calls a question that catches an
+  attempt to get out (`question_for`). What the call returns still counts as outside content
+  for the calls after it, unless `inside_answer` vouches for it.
 - **A card says whether the person asked for it.** With `authorisation_threshold` set, every
   card's payload carries `authorised` (the probability, or None when unknown) and `asked_for`
   (whether it reached the threshold, or None).
@@ -119,7 +127,7 @@ A step's outcome is `runs`, `asks` or `refused` where that layer settled the cal
 where it had nothing to say, `lifted` where it would have asked and an allowance for good took
 that away, `would_ask` where a model's answer decides, and `not_reached` after the call was
 settled. The other inputs say what the gate would know at run time: `handed_back` (the call
-came back from a background task), `risk` and `threshold`, `read_outside`, `authorised` and
+came back from a background task), `risk` and `threshold`, `read_outside`, `confined`, `authorised` and
 `authorisation_threshold`, and `in_task` with `hand_back` for a call inside a task.
 
 ## What it costs
