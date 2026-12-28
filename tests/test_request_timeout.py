@@ -31,12 +31,14 @@ def _chunk(text: str) -> bytes:
 
 class _Stalling(BaseHTTPRequestHandler):
     mode = "before"
+    asked: list[str] = []
 
     def log_message(self, *args: object) -> None:
         pass
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("content-length", 0)))
+        self.asked.append(self.path)
         if self.mode == "before":
             time.sleep(STALL)
             return
@@ -51,7 +53,7 @@ class _Stalling(BaseHTTPRequestHandler):
 @pytest.fixture
 def server():
     def serve(mode: str) -> str:
-        handler = type("Handler", (_Stalling,), {"mode": mode})
+        handler = type("Handler", (_Stalling,), {"mode": mode, "asked": asked})
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -62,6 +64,8 @@ def server():
         return f"http://127.0.0.1:{port}/v1"
 
     servers: list[ThreadingHTTPServer] = []
+    asked: list[str] = []
+    serve.asked = asked  # type: ignore[attr-defined]
     yield serve
     for httpd in servers:
         httpd.shutdown()
@@ -90,6 +94,18 @@ def test_an_api_that_never_answers_times_out_as_ours(server):
         asyncio.run(_ask(base))
     assert time.monotonic() - started < STALL - 1
     assert retry_policy.classify(raised.value) is Kind.TIMED_OUT
+
+
+def test_litellms_own_retries_send_nothing_again(server, monkeypatch):
+    """A library in the process may turn them on for everyone. Each would wait the whole
+    limit again, inside one attempt that the client's own loop never sees."""
+    monkeypatch.setattr(litellm, "num_retries", 3)
+    base = server("before")
+    started = time.monotonic()
+    with pytest.raises(litellm.Timeout):
+        asyncio.run(_ask(base))
+    assert len(server.asked) == 1
+    assert time.monotonic() - started < 3 * LIMIT
 
 
 def test_a_stream_that_stalls_mid_answer_ends_instead_of_hanging(server):

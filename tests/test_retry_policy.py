@@ -123,6 +123,11 @@ GEMINI_PER_DAY = _GEMINI_429 % "GenerateRequestsPerDayPerProjectPerModel-FreeTie
         # A lazy stream's refusal: what it wraps decides.
         (MidStreamFallbackError("x", "m", "gemini", original_exception=_error(litellm.AuthenticationError)), Kind.REFUSED),
         (MidStreamFallbackError("x", "m", "gemini", original_exception=_error(litellm.RateLimitError, GEMINI_PER_MINUTE)), Kind.RATE_LIMITED),
+        # The transport's own errors, not wrapped by LiteLLM: a limit of ours, a failed connection.
+        (httpx.ReadTimeout("x"), Kind.TIMED_OUT),
+        (TimeoutError(), Kind.TIMED_OUT),
+        (httpx.RemoteProtocolError("peer closed connection without sending complete message body"), Kind.TRANSIENT),
+        (ConnectionResetError(), Kind.TRANSIENT),
         (ValueError("not a provider error"), Kind.OTHER),
     ],
 )
@@ -223,6 +228,26 @@ def test_a_refusal_falls_back_as_before():
 def test_too_long_shrinks_once_and_never_falls_back():
     assert _step(Kind.OVERFLOW, has_fallback=True) == Shrink()
     assert _step(Kind.OVERFLOW, shrunk=True, has_fallback=True) == GiveUp()
+
+
+def test_a_time_limit_falls_back_rather_than_wait_it_twice():
+    assert _step(Kind.TIMED_OUT, has_fallback=True) == FallBack()
+    assert _step(Kind.TIMED_OUT, retries_done=1, has_fallback=True) == FallBack()
+
+
+def test_a_time_limit_with_no_other_route_is_sent_once_more_at_once():
+    assert _step(Kind.TIMED_OUT) == Retry(0.0)
+    assert _step(Kind.TIMED_OUT, retries_done=1) == GiveUp()
+
+
+def test_a_time_limit_is_not_sent_again_with_retries_off_or_no_time_left():
+    off = Settings(retries=0, first_wait=1.0, max_wait=20.0)
+    assert next_step(
+        Kind.TIMED_OUT, retries_done=0, shrunk=False, has_fallback=False, delay=None,
+        settings=off, jitter=0.5, wait_left=60.0,
+    ) == GiveUp()
+    # The run's own ceiling has passed: another request could take the whole limit again.
+    assert _step(Kind.TIMED_OUT, wait_left=0.0) == GiveUp()
 
 
 def test_other_errors_give_up():

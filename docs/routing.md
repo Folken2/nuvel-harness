@@ -38,7 +38,7 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
   | quota | 402, "insufficient credits", a per-day quota | fall back; never sent again on the same route |
   | refused | an authentication or permission error, an unknown model | fall back |
   | overflow | the request is too long for the model | shrink once and send again |
-  | timed out | the client's own time limit (`request_timeout_seconds`) passed with no byte from the API | fall back; never sent again on the same route, which would wait the limit twice |
+  | timed out | one of the client's own time limits passed: no byte from the API (`request_timeout_seconds`), or no part of the answer (`quiet_stream_seconds`, `whole_answer_seconds`) | fall back, rather than wait the limit twice on the same route; with no other route, sent once more at once |
   | other | anything else | give up |
 
 - **A 429 is never overflow.** The status is checked before the wording, so a 429 that says
@@ -82,7 +82,7 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 
 ## Configure it
 
-`ClientSettings` (only `request_timeout_seconds` and `lean_tool_results` have defaults):
+`ClientSettings` (the time limits and `lean_tool_results` have defaults):
 
 | Field | Meaning |
 | --- | --- |
@@ -90,6 +90,8 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 | `retry_budget_seconds` | The most one call may spend waiting between its retries, across targets. |
 | `overflow_kept_steps` | How many newest steps keep their tool results whole when a too-long request is shrunk. |
 | `request_timeout_seconds` | How long a request may go without a byte from the API, before the answer starts and between a stream's chunks, before it fails as timed out. A stalled stream then ends the call instead of holding the run; a long answer that keeps streaming is never cut. A call that sets its own `timeout` keeps it. Default 0: none of ours, LiteLLM's applies. |
+| `quiet_stream_seconds` | How long a streamed answer may go without saying anything: the wait for its first chunk, and between two. Bytes that are no part of the answer don't count, so a router that keeps the connection warm with comment lines while its provider is stuck ends here, where `request_timeout_seconds` never would. Before the first chunk it ends as timed out, so the step above applies; after it, the stream raises. Leave room for a model that reasons before it answers. Default 0: no limit. |
+| `whole_answer_seconds` | The same for an answer that isn't streamed, which says everything at once: how long the whole request may take. Default 0: no limit. |
 | `lean_tool_results` | Whether each request's tool results are sent as the text their tools wrote ([context](context.md)). Default `False`: results go as ADK writes them. Turning it on changes what the model reads, though nothing of what a tool said, so check it with your own evals; the provider's cached prefix is lost once, on the first call after the change. |
 
 `TurnRoute(api_key, fallback_model=None, fallback_key=None)`.

@@ -14,8 +14,10 @@ the server's delay and walking an error's causes are adapted from OpenHands
   the same route, since waiting doesn't lift it; another account may, so it falls back;
 - a refused key or an unknown model id falls back, as before;
 - a request too long for the model is shrunk once (``context/overflow.py``);
-- a request that hit the client's own time limit isn't sent again on the same route,
-  which would wait the whole limit twice, but falls back, where there is a fallback.
+- a request that hit the client's own time limit falls back, where there is a fallback,
+  rather than wait the whole limit twice on the same route. With no other route it is
+  sent once more, at once: a provider that went silent once usually answers the next
+  request, and the alternative is a turn that ends on the first stall.
 
 Each request the client sends is one ledger attempt, so a retry is never billed twice
 nor lost. The client only retries a request that raised, never a stream it already
@@ -57,6 +59,8 @@ class Rule:
     retry: bool = False
     fall_back: bool = False
     shrink: bool = False
+    # With no other route to take: sent once more, with no wait.
+    once_more_alone: bool = False
 
 
 RULES: dict[Kind, Rule] = {
@@ -65,7 +69,7 @@ RULES: dict[Kind, Rule] = {
     Kind.REFUSED: Rule(fall_back=True),
     Kind.RATE_LIMITED: Rule(retry=True, fall_back=True),
     Kind.TRANSIENT: Rule(retry=True, fall_back=True),
-    Kind.TIMED_OUT: Rule(fall_back=True),
+    Kind.TIMED_OUT: Rule(fall_back=True, once_more_alone=True),
     Kind.OTHER: Rule(),
 }
 
@@ -195,6 +199,12 @@ def classify(error: BaseException) -> Kind:
         return Kind.QUOTA
     if isinstance(error, _REFUSED_ERRORS):
         return Kind.REFUSED
+    # The transport's own error, when LiteLLM let it through as it was raised: a time
+    # limit, or a connection that failed. (A timeout is a transport error too, so first.)
+    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+        return Kind.TIMED_OUT
+    if isinstance(error, (httpx.TransportError, ConnectionError)):
+        return Kind.TRANSIENT
     return Kind.OTHER
 
 
@@ -272,4 +282,8 @@ def next_step(
             return Retry(wait)
     if rule.fall_back and has_fallback:
         return FallBack()
+    # Only where retries are on at all, and while the run may still spend time waiting:
+    # the request itself can take a whole time limit again.
+    if rule.once_more_alone and retries_done == 0 and settings.retries > 0 and wait_left > 0:
+        return Retry(0.0)
     return GiveUp()

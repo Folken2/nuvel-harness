@@ -6,12 +6,14 @@ of one of the company's tools, so the same thing goes wrong at the same place on
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, StreamingResponse
 
 from provider import Asked, Call, Fault, Reply, chunk, streamed, usage_of
 
@@ -65,6 +67,23 @@ def _empty(asked: Asked) -> Any:
     return streamed([chunk({"role": "assistant", "content": ""}), chunk({}, "stop", _USAGE), b"data: [DONE]\n\n"])
 
 
+# Longer than the harness arm waits for a stream to say something (arms.py).
+WARM_SECONDS = 8.0
+
+
+def _kept_warm(asked: Asked) -> Any:
+    """Answers at once and says nothing: only the comment lines a router sends while
+    the provider behind it is busy, or stuck."""
+
+    async def flow() -> Any:
+        until = time.monotonic() + WARM_SECONDS
+        while time.monotonic() < until:
+            yield b": waiting for the provider\n\n"
+            await asyncio.sleep(0.2)
+
+    return StreamingResponse(flow(), media_type="text/event-stream")
+
+
 def _half_a_call(asked: Asked) -> Any:
     call = asked.reply.calls[0]
     cut = {"index": 0, "id": "cut", "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)[:-3]}}
@@ -103,6 +122,7 @@ CASES = (
     Case("overloaded (503), three times", _first(3, _refusal(503, "The model is overloaded"))),
     Case("the prompt outgrows the model's window", _longest(50_000), task="overdue-by-region"),
     Case("hangs up before the first word", _first(1, lambda asked: streamed([], broken=True))),
+    Case("kept warm with no answer, once", _first(1, _kept_warm)),
     Case("an empty reply, once", _first(1, _empty)),
     Case("an empty reply, three times", _first(3, _empty)),
     Case("a call cut at the output limit", _first(1, _half_a_call)),

@@ -212,6 +212,8 @@ CLIENT = ClientSettings(
     retry_budget_seconds=60,
     overflow_kept_steps=2,
     request_timeout_seconds=120,
+    # A scripted model answers at once: short, so the fault that says nothing costs little.
+    quiet_stream_seconds=3,
     lean_tool_results=True,
 )
 _LOOPS = LoopSettings(note_at=3, stop_at=5)
