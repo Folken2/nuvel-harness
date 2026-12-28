@@ -112,7 +112,7 @@ def server():
         httpd.server_close()
 
 
-def _client(retries: int = 0, **limits: float) -> KeyedLiteLLMClient:
+def _client(retries: int = 0, **limits: object) -> KeyedLiteLLMClient:
     settings = ClientSettings(
         retry=retry_policy.Settings(retries=retries, first_wait=0, max_wait=0),
         retry_budget_seconds=10 if retries else 0,
@@ -179,6 +179,33 @@ def test_a_stream_that_goes_quiet_mid_answer_ends_instead_of_hanging(server):
     assert time.monotonic() - started < WARM_FOR - 1
     # What it said before it went quiet was read.
     assert said == ["Hel"]
+
+
+def test_a_model_left_out_of_the_limits_is_waited_for(server):
+    """An adapter that says nothing while its model writes a long tool call: the product
+    names it, and its calls are ended by the limit on bytes alone."""
+    base, _ = server(said_first=True)
+    limits = {"quiet_stream_seconds": QUIET_LIMIT, "whole_answer_seconds": QUIET_LIMIT}
+
+    async def read(client: KeyedLiteLLMClient) -> list[str]:
+        stream = await _ask(client, base, stream=True)
+        return [chunk.choices[0].delta.content or "" async for chunk in stream]
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(asyncio.wait_for(read(_client(no_answer_limits_for=("openai/",), **limits)), 2.0))
+    # Another provider's models keep the limits.
+    with pytest.raises(litellm.Timeout):
+        asyncio.run(asyncio.wait_for(read(_client(no_answer_limits_for=("other/",), **limits)), 2.0))
+
+
+def test_a_time_limit_of_the_works_own_is_not_called_ours():
+    from harness.routing.said_in_time import in_time
+
+    async def work() -> None:
+        raise TimeoutError("its own")
+
+    with pytest.raises(TimeoutError, match="its own"):
+        asyncio.run(in_time(work(), 5, "m", "the model said nothing"))
 
 
 def test_a_whole_answer_kept_warm_past_its_limit_times_out(server):

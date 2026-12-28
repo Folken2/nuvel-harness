@@ -86,6 +86,11 @@ class ClientSettings:
     # The same for an answer that isn't streamed, which says everything at once: how long
     # the whole request may take. 0: no limit.
     whole_answer_seconds: float = 0
+    # Models, by the start of their id ("provider/"), whose calls take neither of the two
+    # limits above. For an adapter that hands over nothing while its model works, a tool
+    # call it gives only once whole: a long one would be ended while it is being written.
+    # Such a call keeps the limit on bytes, or its adapter's own.
+    no_answer_limits_for: tuple[str, ...] = ()
     # Send each tool result as the text its tool wrote, without the JSON envelope around
     # it or a second copy of its data (context/lean_results.py). Off unless a product
     # turns it on: it changes what the model reads, though nothing of what a tool said.
@@ -239,6 +244,8 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         The metered client reads a stream's first chunk before it returns, so the wait
         for that chunk is inside this one, and still the same ledger attempt.
         """
+        if str(model).startswith(settings.no_answer_limits_for or ("\0",)):
+            return await super().acompletion(model, messages, tools, **kwargs)
         if kwargs.get("stream"):
             limit, waited_for = settings.quiet_stream_seconds, "the model's stream said nothing"
         else:

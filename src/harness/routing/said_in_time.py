@@ -35,9 +35,14 @@ async def in_time(work: Awaitable[T], seconds: float, model: str, what: str) -> 
     """``work``, given up after ``seconds``. 0 or less: no limit."""
     if seconds <= 0:
         return await work
+    limit = asyncio.timeout(seconds)
     try:
-        return await asyncio.wait_for(work, seconds)
+        async with limit:
+            return await work
     except TimeoutError as error:
+        # A time limit of the work's own is the work's to report.
+        if not limit.expired():
+            raise
         raise _too_quiet(model, seconds, what) from error
 
 

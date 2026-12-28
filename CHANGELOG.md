@@ -20,7 +20,9 @@ figures below are from it, before and after.
   never reaches it: the call held its run for as long as the router waited. Two limits on
   what was said, both off by default: `ClientSettings.quiet_stream_seconds`, the wait for a
   streamed answer's first chunk and between two, and `whole_answer_seconds`, the whole of an
-  answer that isn't streamed (`harness.routing.said_in_time`).
+  answer that isn't streamed (`harness.routing.said_in_time`). `no_answer_limits_for` names
+  the models that take neither: an adapter that hands over a tool call only once it is
+  whole says nothing while a long one is written.
 - **A request that timed out with no other route is sent once more.** It only fell back,
   so a model reached on one route ended its turn at the first stall. With a fallback it
   still falls back at once.
