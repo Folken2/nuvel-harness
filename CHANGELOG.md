@@ -15,6 +15,25 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A model call kept warm with no answer ends.** `request_timeout_seconds` is the longest
+  gap between bytes, and a router that sends comment lines while its provider is stuck
+  never reaches it: the call held its run for as long as the router waited. Two limits on
+  what was said, both off by default: `ClientSettings.quiet_stream_seconds`, the wait for a
+  streamed answer's first chunk and between two, and `whole_answer_seconds`, the whole of an
+  answer that isn't streamed (`harness.routing.said_in_time`).
+- **A request that timed out with no other route is sent once more.** It only fell back,
+  so a model reached on one route ended its turn at the first stall. With a fallback it
+  still falls back at once.
+- **A transport's own error is sorted like LiteLLM's.** A timeout or a failed connection
+  that reached the client as httpx or Python raised it was "other", and given up.
+- **LiteLLM's own retries are off for every request.** With `litellm.num_retries` set
+  anywhere in the process, a failing request went out that many more times inside one
+  ledger attempt, each a whole time limit for an API that stalls.
+- **A Stop has a deadline.** A stopped run ended when ADK had unwound, which nothing
+  bounded: a step that never came back left the session refusing new runs until a
+  restart. The run's task is now cancelled 30 seconds after the Stop, and the run ends as
+  stopped 5 seconds later whatever the task does.
+
 - **A retry whose wait reached `max_wait` is made.** The random spread went on after the cap,
   so about half of such waits came out longer than the most allowed and the call was given up.
 
@@ -48,6 +67,9 @@ figures below are from it, before and after.
 
 ### Added
 
+- **A run that has gone quiet is named in the log** (`ServiceOptions.quiet_run_seconds`,
+  `harness.runs.quiet_watch`): one warning for a running run that has produced no frame for
+  that long, since the health check and the session say nothing of it. Nothing is ended.
 - **A conversation can be compacted when the person asks** (`service.add_compact_route`,
   [docs/context.md](docs/context.md)): `POST /runs/.../compact` turns it into a
   summary up to the last reply, which stays word for word, and says how much the summary took
