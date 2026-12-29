@@ -124,6 +124,7 @@ class ServiceOptions:
     lifespan: Optional[Callable[..., Any]] = None   # runs beside the service
     safe_to_repeat: Collection[str] = ()   # read-only tools a resume asks the model to call again
     max_live_runs: Optional[int] = None    # runs people started, live at once; past it 503 "busy"
+    quiet_run_seconds: Optional[float] = None  # a run with no frame for this long is named in the log, once
     traces: Optional[TraceOptions] = TraceOptions()  # what each run did (traces.md); None keeps none
 
 @dataclass(frozen=True)

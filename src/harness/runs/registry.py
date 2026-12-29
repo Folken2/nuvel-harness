@@ -71,6 +71,9 @@ class Run:
     status: RunStatus = RunStatus.RESERVED
     started_at: float = field(default_factory=time.time)
     ended_at: float | None = None
+    # When it last produced a frame, or began: what tells a run at work from one that
+    # is stuck (./quiet_watch.py).
+    last_frame_at: float = field(default_factory=time.time)
     stop_requested: asyncio.Event = field(default_factory=asyncio.Event)
     # One of the two holds the frames: the list while the run is live or being read, the
     # packed bytes once it has ended and nobody reads it.
@@ -96,6 +99,7 @@ class Run:
     def add_frame(self, frame: str) -> None:
         self._unpack()
         self._frames.append(frame)
+        self.last_frame_at = time.time()
         self._wake()
         self._pack_when_idle()
 
@@ -260,7 +264,19 @@ class RunRegistry:
         if not run or run.id != run_id or run.status is not RunStatus.RESERVED:
             raise RunNotReserved()
         run.status = RunStatus.RUNNING
+        run.last_frame_at = time.time()
         return run
+
+    def quiet_runs(self, for_seconds: float, now: float | None = None) -> list[tuple[Run, float]]:
+        """The running runs that have produced nothing for ``for_seconds``, each with how
+        long it has been. A long tool or a slow model is quiet too: what counts as too
+        long is the caller's to say."""
+        now = time.time() if now is None else now
+        return [
+            (run, now - run.last_frame_at)
+            for run in self._runs.values()
+            if run.status is RunStatus.RUNNING and now - run.last_frame_at >= for_seconds
+        ]
 
     def steer(self, key: RunKey, steer: Steer) -> bool:
         """Whether the session has a run that may still take it."""

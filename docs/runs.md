@@ -34,7 +34,9 @@ adds the run routes below to ADK's API server and returns the `RunRegistry` they
   ended (`{"<namespace>Run": {"status": "finished"}}`), so a reader can tell an ended run
   from a dropped connection. After 15 quiet seconds a `: keepalive` comment is sent.
 - **Stop.** A reserved run ends at once. A running one ends once ADK has unwound, with
-  status `stopped`. A Stop on a conversation also stops its background tasks. Model streams
+  status `stopped`. A step that doesn't let go can't hold the session: 30 seconds after
+  the Stop the run's task is cancelled (`driver.STOP_DEADLINE_SECONDS`), and 5 seconds
+  later the run ends as `stopped` whatever the task does. A Stop on a conversation also stops its background tasks. Model streams
   the run left open are closed when ADK is done, so a stopped call does not keep reading
   (and paying for) the provider's answer.
 - **No run is left holding a session.** A reserved run that never starts lapses after

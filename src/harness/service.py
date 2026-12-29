@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from .erasure import AgentDataEraser
 from .ledger.context import StartReader
 from .runs.compact_now import CompactOutcome, as_answer, compact_now
+from .runs.quiet_watch import watching_quiet_runs
 from .runs.registry import RunActive, RunRegistry
 from .runs.routes import BASE as RUNS_BASE
 from .runs.routes import add_run_routes
@@ -170,6 +171,10 @@ class ServiceOptions:
     # The runs people started that may be live at once; past it a new run is refused
     # with 503 "busy" (runs/registry.py). None: no cap.
     max_live_runs: Optional[int] = None
+    # A run that has produced nothing for this many seconds is named in the log, once
+    # (runs/quiet_watch.py): longer than the longest tool, or every slow step is named.
+    # None: nothing is said.
+    quiet_run_seconds: Optional[float] = None
     # What each run did, step by step (traces/). None: not kept.
     traces: Optional[TraceOptions] = TraceOptions()
 
@@ -191,17 +196,28 @@ _TRACE_PLUGIN = "harness.plugins.traces.TracePlugin"
 Lifespan = Callable[..., Any]
 
 
-def _beside(tracing: Optional[Tracing], lifespan: Optional[Lifespan]) -> Optional[Lifespan]:
-    """The product's lifespan, with traces written while it runs."""
-    if tracing is None:
+def _beside(
+    tracing: Optional[Tracing],
+    lifespan: Optional[Lifespan],
+    runs: RunRegistry,
+    quiet_run_seconds: Optional[float],
+) -> Optional[Lifespan]:
+    """The product's lifespan, with traces written and quiet runs watched while it runs."""
+    if tracing is None and quiet_run_seconds is None:
         return lifespan
 
     @contextlib.asynccontextmanager
-    async def both(app: FastAPI) -> AsyncIterator[None]:
-        async with tracing.running(), lifespan(app) if lifespan else contextlib.nullcontext():
+    async def together(app: FastAPI) -> AsyncIterator[None]:
+        async with contextlib.AsyncExitStack() as stack:
+            if tracing is not None:
+                await stack.enter_async_context(tracing.running())
+            if quiet_run_seconds is not None:
+                await stack.enter_async_context(watching_quiet_runs(runs, quiet_run_seconds))
+            if lifespan is not None:
+                await stack.enter_async_context(lifespan(app))
             yield
 
-    return both
+    return together
 
 
 def create_service(
@@ -217,6 +233,7 @@ def create_service(
     """
     tracing = Tracing(options.traces, options.traces.store or stores.traces()) if options.traces else None
     use_tracing(tracing)
+    runs = RunRegistry(max_live_runs=options.max_live_runs)
     common: dict[str, Any] = dict(
         agents_dir=options.agents_dir,
         web=False,
@@ -227,7 +244,7 @@ def create_service(
         extra_plugins=[*options.extra_plugins, *([_TRACE_PLUGIN] if tracing else [])],
         max_llm_calls=options.max_llm_calls,
         artifact_service_uri=stores.artifact_uri,
-        lifespan=_beside(tracing, options.lifespan),
+        lifespan=_beside(tracing, options.lifespan, runs, options.quiet_run_seconds),
     )
     if stores.session_uri:
         app = get_fast_api_app(
@@ -260,7 +277,6 @@ def create_service(
             return JSONResponse({"status": "down", "database": "down"}, status_code=503)
         return {"status": "ok"}
 
-    runs = RunRegistry(max_live_runs=options.max_live_runs)
     add_run_routes(app, runs, run_sessions, tasks(runs), options.safe_to_repeat)
     return Service(app, runs, tracing, run_sessions)
 

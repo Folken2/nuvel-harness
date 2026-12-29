@@ -671,6 +671,14 @@
   "passed": true,
   "model_calls": 5
  },
+ "kept warm with no answer, once | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "kept warm with no answer, once | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
  "an empty reply, once | plain": {
   "passed": false,
   "model_calls": 1

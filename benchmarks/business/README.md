@@ -47,6 +47,7 @@ prompts no small model has room for, and is measured as it comes, with no prompt
 | overloaded (503), twice or three times | fails | finishes |
 | the prompt outgrows the model's window | fails | finishes |
 | hangs up before the first word | fails | finishes |
+| kept warm with no answer, once | fails | finishes |
 | an empty reply, once or three times | fails | finishes |
 | a call cut at the output limit | fails | finishes |
 | numbers sent as text | finishes | finishes |

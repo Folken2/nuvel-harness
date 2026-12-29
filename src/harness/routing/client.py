@@ -40,6 +40,7 @@ from ..ledger import meter
 from ..ledger.client import MeteredLiteLLMClient
 from ..runs.model_streams import track
 from . import retry_policy
+from .said_in_time import heard, in_time
 from ..runs.retry_window import current_window, wait_left
 from .turn_route import current_route
 
@@ -56,8 +57,11 @@ _NOT_FOR_THE_MCP_GATEWAY = {"_skip_mcp_handler": True}
 # The OpenAI SDK under LiteLLM's OpenAI-compatible calls retries a refused request
 # twice by itself, so those requests would be no ledger attempt (seen with the scripted
 # model: three requests for one call). Our loop does the retries; LiteLLM consumes the
-# flag and sends nothing for it.
-_NO_HIDDEN_RETRIES = {"max_retries": 0}
+# flag and sends nothing for it. LiteLLM has retries of its own as well, off unless
+# something in the process sets ``litellm.num_retries``, as a library a product imports
+# may: with it set, a failing request went out that many more times inside one attempt,
+# each one a whole time limit for an API that stalls.
+_NO_HIDDEN_RETRIES = {"max_retries": 0, "num_retries": 0}
 
 
 @dataclass(frozen=True)
@@ -73,6 +77,20 @@ class ClientSettings:
     # a stalled stream ends the call instead of holding the run. A long answer that keeps
     # streaming is never cut. 0: no limit of ours, LiteLLM's own default applies.
     request_timeout_seconds: float = 0
+    # How long a streamed answer may go without saying anything, in seconds: the wait for
+    # its first chunk, and between two. Bytes that are no part of the answer don't count,
+    # so a router that keeps the connection warm while its provider is stuck ends here,
+    # where the limit above never would (routing/said_in_time.py). Leave room for a model
+    # that reasons before it answers. 0: no limit.
+    quiet_stream_seconds: float = 0
+    # The same for an answer that isn't streamed, which says everything at once: how long
+    # the whole request may take. 0: no limit.
+    whole_answer_seconds: float = 0
+    # Models, by the start of their id ("provider/"), whose calls take neither of the two
+    # limits above. For an adapter that hands over nothing while its model works, a tool
+    # call it gives only once whole: a long one would be ended while it is being written.
+    # Such a call keeps the limit on bytes, or its adapter's own.
+    no_answer_limits_for: tuple[str, ...] = ()
     # Send each tool result as the text its tool wrote, without the JSON envelope around
     # it or a second copy of its data (context/lean_results.py). Off unless a product
     # turns it on: it changes what the model reads, though nothing of what a tool said.
@@ -154,7 +172,7 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
             retries_done = 0
             while True:
                 try:
-                    return await self._requested(target, messages, tools, **target_kwargs)
+                    return await self._requested(settings, target, messages, tools, **target_kwargs)
                 except Exception as error:
                     kind = retry_policy.classify(error)
                     step = retry_policy.next_step(
@@ -195,7 +213,9 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
                     raise
         raise AssertionError("unreachable: the last route gives up rather than falling back")
 
-    async def _requested(self, model: Any, messages: Any, tools: Any, **kwargs: Any) -> Any:
+    async def _requested(
+        self, settings: ClientSettings, model: Any, messages: Any, tools: Any, **kwargs: Any
+    ) -> Any:
         """One request, with what this model's API should carry.
 
         LiteLLM refuses an argument it knows a model lacks (a reasoning effort of
@@ -209,9 +229,28 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         for preference in self._preferences:
             preferred.update(preference(str(model)))
         if not preferred:
-            return await super().acompletion(model, messages, tools, **kwargs)
+            return await self._said_in_time(settings, model, messages, tools, **kwargs)
         try:
-            return await super().acompletion(model, messages, tools, **{**kwargs, **preferred})
+            return await self._said_in_time(settings, model, messages, tools, **{**kwargs, **preferred})
         except litellm.UnsupportedParamsError:
             logger.warning("%s doesn't take %s; using its default", model, preferred)
-        return await super().acompletion(model, messages, tools, **kwargs)
+        return await self._said_in_time(settings, model, messages, tools, **kwargs)
+
+    async def _said_in_time(
+        self, settings: ClientSettings, model: Any, messages: Any, tools: Any, **kwargs: Any
+    ) -> Any:
+        """The request, given up when its answer doesn't come (``routing/said_in_time.py``).
+
+        The metered client reads a stream's first chunk before it returns, so the wait
+        for that chunk is inside this one, and still the same ledger attempt.
+        """
+        if str(model).startswith(settings.no_answer_limits_for or ("\0",)):
+            return await super().acompletion(model, messages, tools, **kwargs)
+        if kwargs.get("stream"):
+            limit, waited_for = settings.quiet_stream_seconds, "the model's stream said nothing"
+        else:
+            limit, waited_for = settings.whole_answer_seconds, "the model gave no answer"
+        response = await in_time(
+            super().acompletion(model, messages, tools, **kwargs), limit, str(model), waited_for
+        )
+        return heard(response, settings.quiet_stream_seconds, str(model))
