@@ -64,12 +64,38 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 - **No hidden retries.** Each request is sent with `max_retries: 0`, so the SDK under LiteLLM
   doesn't retry on its own, and every request the client makes is one ledger attempt. A
   fallback is the same call's next attempt (see [ledger](ledger.md)).
-- **A started stream is never retried.** Only a request that raised is sent again.
+- **The client never retries a started stream.** It sends again only a request that raised
+  before its answer began. An answer that breaks off part-way is `AskAgainLiteLlm`'s, below.
 - **A preference never fails a call.** When LiteLLM refuses one of the `preferences` arguments
   for a model (`UnsupportedParamsError`, before anything is sent), the request goes again
   without them.
 - **No provider text in the logs.** Retry and fallback log lines name the target model, the
   kind and the error's type only.
+
+### A reply that breaks off (`AskAgainLiteLlm`)
+
+ADK's `LiteLlm`, with a streamed reply that breaks off part-way asked for again
+(`tests/test_ask_again.py`):
+
+- **What counts as a break:** a dropped connection, a stream that ends without its last chunk
+  (where LiteLLM raises it: 1.109 and later do, 1.108 takes the half for a finished answer), a
+  provider's failure passed on as a line of the stream, or one that goes quiet. A spent
+  quota, a refused key, a refusal over the content and an error that isn't a model API's end
+  the call as before.
+- **The new reply starts clean.** The same request is made again and ADK gathers the new reply
+  from nothing, so none of the first one's text or half-written call is in it.
+- **The client is told.** The first response of the new reply carries
+  `wire_names.ANSWER_RESTARTED` on its metadata: the partial responses since the last whole one
+  are void. **A client that shows partial responses has to drop their text there**, or the
+  person reads the half reply and the whole one after it. The mark comes with the new reply's
+  first words, so when no new reply comes, the half that did still stands and the break is
+  raised.
+- **Nothing runs twice.** ADK runs tool calls only from a whole response, and once a call has
+  given one it is never asked again.
+- **Each ask is the same call's next attempt** in the ledger. The broken one is charged as cut
+  off: the prompt by estimate and about as many output tokens as had come.
+- **It keeps to the run's limits:** no more asking past the time ceiling, and each wait comes
+  out of the run's retry wait.
 
 ## What it costs
 
@@ -77,6 +103,7 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
   A fallback adds one request. An overflow adds one request with a smaller prompt.
 - **Model calls:** one request per attempt; a retried or fallen-back call is several
   attempts, each recorded in the ledger when one is set.
+- **A reply asked for again** is one more full request each time, the prompt included.
 - **Storage and memory:** nothing kept by this package beyond the context variable.
 - A call with no route and no failure costs nothing extra.
 
@@ -96,6 +123,12 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
 | `lean_tool_results` | Whether each request's tool results are sent as the text their tools wrote ([context](context.md)). Default `False`: results go as ADK writes them. Turning it on changes what the model reads, though nothing of what a tool said, so check it with your own evals; the provider's cached prefix is lost once, on the first call after the change. |
 
 `TurnRoute(api_key, fallback_model=None, fallback_key=None)`.
+
+`AskAgainLiteLlm(model, *, ask_again, **kwargs)`: `ask_again` is a function returning
+`retry_policy.Settings`, asked at each break: how many more times one model call's reply is asked
+for, the first wait and the longest. Those retries are apart from the client's own. The other
+arguments are `LiteLlm`'s; give it a `KeyedLiteLLMClient` as `llm_client`, which tells a request it
+gave up on from a reply that broke off.
 
 `KeyedLiteLLMClient(settings, *, call_transforms=(), request_transforms=(), preferences=(), on_whole_answer=None)`:
 
@@ -180,6 +213,7 @@ the request timeout) are in `tests/test_routing_and_context.py`, with `RunLimits
 
 | Name | What it is |
 | --- | --- |
+| `AskAgainLiteLlm` | ADK's LiteLLM model, asking again for a streamed reply that broke off part-way. |
 | `ClientSettings` | Retry settings, the call's retry wait budget and the steps kept whole on overflow. |
 | `KeyedLiteLLMClient` | ADK's LiteLLM client with the turn's key, retries, fallback and overflow shrink; every request a ledger attempt. |
 | `retry_policy` | Module; its public name is `Settings(retries, first_wait, max_wait)`. |

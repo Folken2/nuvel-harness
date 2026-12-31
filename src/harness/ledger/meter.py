@@ -111,13 +111,33 @@ def new_call() -> None:
     """A model call starts: its attempts share one index."""
     if (active := _active()) is not None:
         run = active[0]
+        if run.repeats is not None:
+            run.call, run.repeats = run.repeats, None
+            return
         kind = _kind.get() or MODEL
         run.call = (kind, _take_index(run, kind), 0, time.monotonic())
 
 
 def end_call() -> None:
     if (active := _active()) is not None:
-        active[0].call = None
+        run = active[0]
+        run.last_call, run.call = run.call, None
+
+
+Call = tuple[str, int | str, int, float]
+
+
+def last_call() -> Optional[Call]:
+    """The model call that ended last, to hand to ``repeat_call``."""
+    return active[0].last_call if (active := _active()) is not None else None
+
+
+def repeat_call(call: Optional[Call]) -> None:
+    """The next model call is ``call`` made again, because its answer broke off: its
+    requests are that call's next attempts. With an index of its own, a run resumed later
+    would count one call fewer than it used, and give the same key to another."""
+    if (active := _active()) is not None:
+        active[0].repeats = call
 
 
 def _take_index(run: RunLedger, kind: str) -> int | str:
@@ -174,15 +194,20 @@ def _list_cost(run: RunLedger, kind: str, usage: Optional[TokenUsage], failed: b
     return None if listed.pricing_missing or listed.source == FALLBACK_PRICING else listed.cost_usd
 
 
-def attempt_failed(error: BaseException, *, contacted: bool = True) -> None:
-    """The request raised: refused with an error, or cut off with no usage."""
+def attempt_failed(error: BaseException, *, contacted: bool = True, written: Optional[int] = None) -> None:
+    """The request raised: refused with an error, or cut off with no usage. ``written``:
+    its answer had begun and came to about so many tokens, so it is charged as cut off with
+    that output, whatever status the error has."""
     if (active := _active()) is None or active[0].open_operation is None:
         return
     run, writer = active
     key, kind, model, estimate, started = run.open_operation
     run.open_operation = None
     status = "cancelled" if isinstance(error, asyncio.CancelledError) else "failed"
-    outcome = NOT_CONTACTED if not contacted else REFUSED if _has_status(error) else CUT_OFF
+    if written is not None:
+        estimate = (estimate[0], written)
+    refused = _has_status(error) and written is None
+    outcome = NOT_CONTACTED if not contacted else REFUSED if refused else CUT_OFF
     duration = int((time.monotonic() - started) * 1000)
 
     async def values() -> dict[str, Any]:

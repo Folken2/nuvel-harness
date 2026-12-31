@@ -74,6 +74,9 @@ row, whichever lands first wins and the other changes nothing.
   the first chunk before returning (`first_chunk.primed`), so a refusal that only shows when a
   lazy stream is first read settles the row and reaches the retry loop. Only the first chunk is
   read early.
+- **A reply asked for again after it broke off** (`AskAgainLiteLlm`) is the same call's next
+  attempt too. The broken one is settled as cut off, by estimate, with the output
+  that had come: its answer had begun.
 - **Replays write the same key.** The key is `<run_id>:<kind>:<index>:<attempt>`. On a resume,
   `LedgerPlugin` starts the index after the calls the session already holds for that run (a
   finished, non-partial event with usage). Calls keyed by a tool call id (`meter.call_key`,

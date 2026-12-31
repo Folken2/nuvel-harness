@@ -78,6 +78,8 @@ What the harness adds:
   back to the next one.
 - It waits as long as the server asks (`retry-after`, `retry-after-ms`, or a delay in the error
   body), capped by what the run may still spend, with jittered backoff otherwise.
+- A streamed reply that breaks off part-way is asked for again from the start, with a mark on the
+  new one so a client drops the half it showed (`routing/ask_again.py`).
 - A request that's too long is shrunk once, by masking old tool results, and sent again.
 - Tool-call arguments are repaired where the tool's JSON schema leaves one reading: a number or
   flag sent as text, an object or list sent as JSON text, `{}` for an optional field. Every

@@ -15,6 +15,10 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A streamed reply that breaks off part-way can be asked for again.** It ended the run with
+  half a reply. `harness.routing.AskAgainLiteLlm` takes the place of ADK's `LiteLlm` and asks
+  again, as many times as it is told. The new reply's first event carries
+  `wire_names.ANSWER_RESTARTED`, where a client drops the text of the half before it.
 - **A model call kept warm with no answer ends.** `request_timeout_seconds` is the longest
   gap between bytes, and a router that sends comment lines while its provider is stuck
   never reaches it: the call held its run for as long as the router waited. Two limits on

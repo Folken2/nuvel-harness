@@ -84,6 +84,13 @@ def _kept_warm(asked: Asked) -> Any:
     return StreamingResponse(flow(), media_type="text/event-stream")
 
 
+def _breaks_off(asked: Asked) -> Any:
+    """Some words and half a tool call, then the connection drops."""
+    call = asked.reply.calls[0]
+    half = {"index": 0, "id": "half", "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)[:-3]}}
+    return streamed([chunk({"role": "assistant", "content": "Let me look"}), chunk({"tool_calls": [half]})], broken=True)
+
+
 def _half_a_call(asked: Asked) -> Any:
     call = asked.reply.calls[0]
     cut = {"index": 0, "id": "cut", "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)[:-3]}}
@@ -122,6 +129,8 @@ CASES = (
     Case("overloaded (503), three times", _first(3, _refusal(503, "The model is overloaded"))),
     Case("the prompt outgrows the model's window", _longest(50_000), task="overdue-by-region"),
     Case("hangs up before the first word", _first(1, lambda asked: streamed([], broken=True))),
+    Case("breaks off part-way, once", _first(1, _breaks_off)),
+    Case("breaks off part-way, three times", _first(3, _breaks_off)),
     Case("kept warm with no answer, once", _first(1, _kept_warm)),
     Case("an empty reply, once", _first(1, _empty)),
     Case("an empty reply, three times", _first(3, _empty)),

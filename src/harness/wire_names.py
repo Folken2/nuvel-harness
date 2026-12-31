@@ -17,6 +17,7 @@ from typing import Optional
 # The names a client reads too. Each resolves through ``__getattr__`` when it is read, so
 # ``from harness.wire_names import PAUSED`` works once the namespace is said.
 __all__ = [
+    "ANSWER_RESTARTED",
     "CITATIONS",
     "COST_USD",
     "INTERRUPTED",
@@ -50,6 +51,9 @@ _NAMES: dict[str, tuple[str, str]] = {
     "RESPONSE_ID": (_METADATA, "response_id"),
     "WEB_SEARCHES": (_METADATA, "web_searches"),
     "CACHE_WRITE_TOKENS": (_METADATA, "cache_write_tokens"),
+    # On the first event of a reply asked for again after it broke off part-way: the
+    # partial events since the last whole one are void (routing/ask_again.py).
+    "ANSWER_RESTARTED": (_METADATA, "answer_restarted"),
     # On the event after a connected app was skipped (plugins/unavailable.py).
     "UNAVAILABLE_TOOLS": (_METADATA, "unavailable_tools"),
     # On the event a run paused at its ceiling ends with (runs/ceiling.py).

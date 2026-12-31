@@ -49,7 +49,7 @@ from harness.plugins import (
     RunMeterPlugin,
     ToolResultLimitPlugin,
 )
-from harness.routing import ClientSettings, KeyedLiteLLMClient, retry_policy
+from harness.routing import AskAgainLiteLlm, ClientSettings, KeyedLiteLLMClient, retry_policy
 from harness.runs import LoopSettings, MeterSettings, loop_guard
 from harness.tools import DescribedTool, plan_tools
 from harness.tools.gateway import ToolGateway
@@ -162,9 +162,9 @@ class WatchedClient(LiteLLMClient):
         return response
 
 
-def _model(name: str, wire: Wire, client: LiteLLMClient, extra: dict[str, Any]) -> LiteLlm:
+def _model(name: str, wire: Wire, client: LiteLLMClient, extra: dict[str, Any], made: Callable[..., LiteLlm] = LiteLlm) -> LiteLlm:
     # The router's own price for each call comes with its usage.
-    return LiteLlm(model=name, llm_client=WatchedClient(client, wire), extra_body={"usage": {"include": True}, **extra})
+    return made(model=name, llm_client=WatchedClient(client, wire), extra_body={"usage": {"include": True}, **extra})
 
 
 Build = Callable[[str, Wire, list[BaseTool]], App]
@@ -224,7 +224,8 @@ def harness(name: str, wire: Wire, tools: list[BaseTool], *, tables: bool = Fals
     session = {"session_id": uuid.uuid4().hex}
 
     def model() -> LiteLlm:
-        return _model(name, wire, KeyedLiteLLMClient(lambda: CLIENT), session)
+        asks_again = functools.partial(AskAgainLiteLlm, ask_again=lambda: CLIENT.retry)
+        return _model(name, wire, KeyedLiteLLMClient(lambda: CLIENT), session, asks_again)
 
     gateway = ToolGateway(threshold_tokens=1, pinned=[])
     apps = _Apps(tools)
