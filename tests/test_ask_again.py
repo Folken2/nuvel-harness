@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from typing import Any
 
 import litellm
@@ -158,7 +159,18 @@ def _restarts(responses: list[LlmResponse]) -> list[int]:
     return [i for i, r in enumerate(responses) if (r.custom_metadata or {}).get(wire_names.ANSWER_RESTARTED)]
 
 
-@pytest.mark.parametrize("ending", [DROP, END, FAILED], ids=["dropped", "ended early", "the provider failed"])
+# LiteLLM before 1.109 takes a stream that ends with no last chunk for a finished answer.
+TELLS_AN_EARLY_END = tuple(int(n) for n in version("litellm").split(".")[:2]) >= (1, 109)
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        pytest.param(DROP, id="dropped"),
+        pytest.param(END, id="ended early", marks=pytest.mark.skipif(not TELLS_AN_EARLY_END, reason="LiteLLM < 1.109")),
+        pytest.param(FAILED, id="the provider failed"),
+    ],
+)
 def test_a_reply_that_breaks_off_is_asked_for_again_whole(provider, ending):
     server = provider([*_said("Hel"), ending], [*_said("Hello", " there"), *WHOLE])
     got = _ask(_model(server))

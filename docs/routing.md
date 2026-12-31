@@ -78,7 +78,7 @@ ADK's `LiteLlm`, with a streamed reply that breaks off part-way asked for again
 (`tests/test_ask_again.py`):
 
 - **What counts as a break:** a dropped connection, a stream that ends without its last chunk
-  (where LiteLLM raises it: 1.116 does, 1.108 takes the half for a finished answer), a
+  (where LiteLLM raises it: 1.109 and later do, 1.108 takes the half for a finished answer), a
   provider's failure passed on as a line of the stream, or one that goes quiet. A spent
   quota, a refused key, a refusal over the content and an error that isn't a model API's end
   the call as before.
