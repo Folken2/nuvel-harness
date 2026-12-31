@@ -31,11 +31,11 @@ extracted from a production agent platform, where it runs every turn.
 Python 3.13 or later.
 
 ```bash
-pip install "nuvel-harness @ git+https://github.com/Folken2/nuvel-harness@v0.1.0"
+pip install "nuvel-harness @ git+https://github.com/Folken2/nuvel-harness"
 ```
 
-A product that needs the exact bytes pins the commit the tag points to instead. What each
-release contains is in [CHANGELOG.md](CHANGELOG.md).
+This installs the latest `main`. A product pins a commit instead (`...nuvel-harness@<sha>`),
+so an update is a change it makes on purpose. What changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Use
 
