@@ -9,6 +9,7 @@ import logging
 import threading
 import time
 from collections.abc import Iterator
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -18,7 +19,13 @@ from google.adk.models import LlmRequest, LlmResponse
 from google.genai import types
 
 from harness import wire_names
-from harness.billing.pricing import ESTIMATED_ON_ABORT, FallbackRates
+from harness.billing.pricing import (
+    CUT_OFF,
+    DEFAULT_ESTIMATE_INPUT_TOKENS,
+    ESTIMATED_ON_ABORT,
+    FallbackRates,
+    price_aborted,
+)
 from harness.ledger import MODEL, REGISTRY, Kind, meter
 from harness.ledger.context import LedgerContext, RunLedger, set_run_ledger
 from harness.ledger.writer import LedgerWriter, install
@@ -315,6 +322,9 @@ def test_each_ask_is_one_more_attempt_of_the_same_call_and_a_broken_one_is_charg
     broken = [store.settled[key] for key in store.started[:2]]
     assert [row["status"] for row in broken] == ["failed", "failed"]
     assert {row["cost_source"] for row in broken} == {ESTIMATED_ON_ABORT}
+    # Three letters came, so one token is charged and not the length of a full answer.
+    short = price_aborted(outcome=CUT_OFF, rates=None, estimate=(DEFAULT_ESTIMATE_INPUT_TOKENS, 1)).cost_usd
+    assert [Decimal(row["cost_usd"]) for row in broken] == [short, short]
 
 
 def test_a_call_written_before_the_break_is_not_held_against_the_new_reply():

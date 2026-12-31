@@ -93,7 +93,7 @@ ADK's `LiteLlm`, with a streamed reply that breaks off part-way asked for again
 - **Nothing runs twice.** ADK runs tool calls only from a whole response, and once a call has
   given one it is never asked again.
 - **Each ask is the same call's next attempt** in the ledger. The broken one is charged as cut
-  off, by estimate, since its answer had begun.
+  off: the prompt by estimate and about as many output tokens as had come.
 - **It keeps to the run's limits:** no more asking past the time ceiling, and each wait comes
   out of the run's retry wait.
 

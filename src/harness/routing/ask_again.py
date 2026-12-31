@@ -36,6 +36,17 @@ from . import retry_policy
 logger = logging.getLogger(__name__)
 
 
+# Roughly, in most languages: only to charge a broken answer, whose usage never comes.
+_CHARACTERS_PER_TOKEN = 4
+
+
+def _length(response: LlmResponse) -> int:
+    """The characters a response brought: words, thoughts and what it wrote of a call."""
+    parts = (response.content.parts if response.content else None) or []
+    calls = [part.function_call for part in parts if part.function_call]
+    return sum(len(part.text or "") for part in parts) + sum(len(str(call.args or "")) for call in calls)
+
+
 def _next_wait(error: Exception, asked_again: int, settings: retry_policy.Settings) -> Optional[float]:
     """The wait before asking again, or None when this break isn't worth it."""
     if asked_again >= settings.retries or not retry_policy.lifts_mid_answer(error):
@@ -65,6 +76,7 @@ class AskAgainLiteLlm(LiteLlm):
         void = False
         while True:
             said = whole = False
+            written = 0
             try:
                 async with aclosing(super().generate_content_async(llm_request, stream=stream)) as reply:
                     async for response in reply:
@@ -75,6 +87,7 @@ class AskAgainLiteLlm(LiteLlm):
                             void = False
                         said = True
                         whole = whole or not response.partial
+                        written += _length(response)
                         yield response
                 return
             except Exception as error:
@@ -82,7 +95,7 @@ class AskAgainLiteLlm(LiteLlm):
                 if not stream or whole or retry_policy.was_given_up(error):
                     raise
                 # Settled here, last break included: its answer had begun, so it isn't free.
-                meter.attempt_failed(error, answering=True)
+                meter.attempt_failed(error, written=max(1, written // _CHARACTERS_PER_TOKEN))
                 wait = _next_wait(error, asked_again, self._ask_again())
                 if wait is None:
                     raise

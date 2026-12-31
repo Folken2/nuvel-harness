@@ -194,16 +194,19 @@ def _list_cost(run: RunLedger, kind: str, usage: Optional[TokenUsage], failed: b
     return None if listed.pricing_missing or listed.source == FALLBACK_PRICING else listed.cost_usd
 
 
-def attempt_failed(error: BaseException, *, contacted: bool = True, answering: bool = False) -> None:
-    """The request raised: refused with an error, or cut off with no usage. ``answering``:
-    its answer had begun, so it is charged as cut off whatever status the error has."""
+def attempt_failed(error: BaseException, *, contacted: bool = True, written: Optional[int] = None) -> None:
+    """The request raised: refused with an error, or cut off with no usage. ``written``:
+    its answer had begun and came to about so many tokens, so it is charged as cut off with
+    that output, whatever status the error has."""
     if (active := _active()) is None or active[0].open_operation is None:
         return
     run, writer = active
     key, kind, model, estimate, started = run.open_operation
     run.open_operation = None
     status = "cancelled" if isinstance(error, asyncio.CancelledError) else "failed"
-    refused = _has_status(error) and not answering
+    if written is not None:
+        estimate = (estimate[0], written)
+    refused = _has_status(error) and written is None
     outcome = NOT_CONTACTED if not contacted else REFUSED if refused else CUT_OFF
     duration = int((time.monotonic() - started) * 1000)
 
