@@ -45,7 +45,9 @@ How this sits beside ADK's own retry plugins is in [adk](adk.md).
   "too many tokens" is a rate limit.
 - **The server's wait wins.** A delay in the error body (a `retry_after_seconds` field, or a
   `retryDelay` such as `"17s"`) is used first, then the `retry-after` or `retry-after-ms`
-  header (seconds or an HTTP date). Otherwise the wait doubles from `first_wait`, capped at
+  header (seconds or an HTTP date). The body is read wherever LiteLLM kept it: from 1.109 an
+  error's text holds only the message, and the rest is in `body` or in the error it was raised
+  from. Otherwise the wait doubles from `first_wait`, capped at
   `max_wait`, and is spread by a jitter of 0.8 to 1.2 times.
 - **A wait never outlasts the budget.** A retry happens only while the wait fits within
   `max_wait`, within what the call has left of `retry_budget_seconds`, and, inside a run with
