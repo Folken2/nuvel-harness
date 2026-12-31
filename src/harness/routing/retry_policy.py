@@ -28,6 +28,7 @@ reply is put together (``routing/ask_again.py``).
 from __future__ import annotations
 
 import enum
+import json
 import math
 import re
 import time
@@ -40,6 +41,7 @@ import httpx
 import litellm
 import openai
 from litellm.exceptions import MidStreamFallbackError
+from litellm.llms.base_llm.chat.transformation import BaseLLMException
 
 from ..context.overflow import is_context_overflow
 
@@ -158,6 +160,22 @@ def _causes(error: BaseException) -> Iterator[BaseException]:
         )
 
 
+def _said(error: BaseException) -> str:
+    """Everything the provider said, which an error's own text may only sum up.
+
+    LiteLLM 1.109 and later put a router's message in the text and leave its codes and its
+    wait in ``body``, and for some statuses (408, 503, 504) only in the provider's error
+    this one was raised from.
+    """
+    said = [str(error)]
+    if (body := getattr(error, "body", None)) is not None:
+        said.append(json.dumps(body, default=str, ensure_ascii=False))
+    raised_from = next((e for e in _causes(error) if isinstance(e, BaseLLMException)), None)
+    if raised_from is not None and _status(raised_from) == _status(error):
+        said.append(str(raised_from.message))
+    return "\n".join(said)
+
+
 def _the_server_answered(error: BaseException) -> bool:
     return any(isinstance(cause, httpx.HTTPStatusError) for cause in _causes(error))
 
@@ -181,7 +199,7 @@ def classify(error: BaseException) -> Kind:
     # route): a "server unavailable" around the real error, which is what counts.
     if isinstance(error, MidStreamFallbackError) and error.original_exception is not None:
         return classify(error.original_exception)
-    text, status = str(error), _status(error)
+    text, status = _said(error), _status(error)
     # LiteLLM's label for a timeout of ours and for a server's 408 alike: ours already
     # waited the whole limit, and another on the same route would double it.
     if isinstance(error, litellm.Timeout):
@@ -270,7 +288,7 @@ def _header_delay(name: str, value: Any, now: float) -> Optional[float]:
 
 def server_delay(error: BaseException, now: Optional[float] = None) -> Optional[float]:
     """The wait the server asked for, in seconds, or None when it named none."""
-    if (match := _BODY_DELAY.search(str(error))) is not None:
+    if (match := _BODY_DELAY.search(_said(error))) is not None:
         return float(match.group(1) or match.group(2))
     headers = getattr(error, "litellm_response_headers", None)
     if not isinstance(headers, Mapping):
