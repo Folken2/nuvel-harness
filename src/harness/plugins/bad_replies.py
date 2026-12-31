@@ -44,7 +44,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 
-from .. import run_state
+from .. import run_state, wire_names
 from ..call_memory import CallMemory
 from ..replies import agent_note, cut_reply, empty_reply, written_call
 from ..replies.argument_repair import declared_schema, repair_arguments
@@ -107,6 +107,10 @@ class BadRepliesPlugin(BasePlugin):
     ) -> Optional[LlmResponse]:
         # A partial response's calls never run; the final one carries them all. One that
         # writes a call is remembered: a stream that drops it ends with no call in it.
+        if wire_names.ANSWER_RESTARTED in (llm_response.custom_metadata or {}):
+            # What the stream wrote until now is void, a call included.
+            if (going := self._calls.of(callback_context)) is not None:
+                going.streamed_call = False
         if llm_response.partial:
             if cut_reply.writes_call(llm_response):
                 going = self._calls.of(callback_context)

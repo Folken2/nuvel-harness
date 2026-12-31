@@ -671,6 +671,22 @@
   "passed": true,
   "model_calls": 5
  },
+ "breaks off part-way, once | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "breaks off part-way, once | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "breaks off part-way, three times | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "breaks off part-way, three times | harness": {
+  "passed": true,
+  "model_calls": 7
+ },
  "kept warm with no answer, once | plain": {
   "passed": false,
   "model_calls": 1

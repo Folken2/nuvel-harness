@@ -135,6 +135,9 @@ class KeyedLiteLLMClient(MeteredLiteLLMClient):
         meter.new_call()
         try:
             response = await self._routed(model, messages, tools, **kwargs)
+        except Exception as error:
+            retry_policy.given_up(error)
+            raise
         finally:
             meter.end_call()
         # A streamed answer goes in its run's scope, so a Stop can close it.

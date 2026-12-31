@@ -21,7 +21,8 @@ the server's delay and walking an error's causes are adapted from OpenHands
 
 Each request the client sends is one ledger attempt, so a retry is never billed twice
 nor lost. The client only retries a request that raised, never a stream it already
-returned: once output started, the model's words are the person's to see.
+returned: an answer that breaks off part-way is asked for again one level up, where the
+reply is put together (``routing/ask_again.py``).
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any, Iterator, Optional, Union
 
 import httpx
 import litellm
+import openai
 from litellm.exceptions import MidStreamFallbackError
 
 from ..context.overflow import is_context_overflow
@@ -206,6 +208,42 @@ def classify(error: BaseException) -> Kind:
     if isinstance(error, (httpx.TransportError, ConnectionError)):
         return Kind.TRANSIENT
     return Kind.OTHER
+
+
+# Kinds that asking again doesn't lift, however far the answer had got.
+_STAYS = frozenset({Kind.QUOTA, Kind.REFUSED, Kind.OVERFLOW})
+
+
+def lifts_mid_answer(error: BaseException) -> bool:
+    """Whether an answer that broke off with this error is worth asking for again.
+
+    Wider than ``RULES``, which are for a request that was turned away: this one was taken
+    and being answered, so an error with no name of its own (a stream that ended before its
+    last chunk, a provider's failure passed on as a line of the stream) is a break and not a
+    request that can never work. Only a model API's errors: one of our own, or ADK's, would
+    come back the same. A refusal over the content would too.
+    """
+    if isinstance(error, MidStreamFallbackError) and error.original_exception is not None:
+        return lifts_mid_answer(error.original_exception)
+    if isinstance(error, litellm.ContentPolicyViolationError):
+        return False
+    kind = classify(error)
+    if kind is Kind.OTHER:
+        return isinstance(error, openai.OpenAIError)
+    return kind not in _STAYS
+
+
+_GIVEN_UP = "_harness_request_given_up"
+
+
+def given_up(error: BaseException) -> None:
+    """Marks an error the client raised after its own retries, so it isn't taken for an
+    answer that broke off."""
+    setattr(error, _GIVEN_UP, True)
+
+
+def was_given_up(error: BaseException) -> bool:
+    return getattr(error, _GIVEN_UP, False)
 
 
 # The delay in the error's body, more precise than the header: a router's own field,

@@ -104,6 +104,10 @@ class RunLedger:
     prompt_parts: Optional[dict[str, int]] = None
     # The model call under way: (kind, index, next attempt, monotonic start).
     call: Optional[tuple[str, int | str, int, float]] = None
+    # The model call that ended last, for one that is made again (meter.repeat_call).
+    last_call: Optional[tuple[str, int | str, int, float]] = None
+    # Set when the next call is that one again, not a new one.
+    repeats: Optional[tuple[str, int | str, int, float]] = None
     # The attempt under way, for its settlement:
     # (key, kind, model, (estimated input, output), monotonic start).
     open_operation: Optional[tuple[str, str, str, tuple[int, int], float]] = None
