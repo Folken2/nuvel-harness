@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+import test_ask_again
 from google.adk.agents import LlmAgent, RunConfig
 from google.adk.agents.run_config import StreamingMode
 from google.adk.apps import App
@@ -16,7 +17,7 @@ from google.adk.models import LlmResponse
 from google.adk.runners import InMemoryRunner
 from google.adk.tools import FunctionTool
 from google.genai import types
-from test_ask_again import WHOLE, _chunk, _model, _Prices, _said, _Store, clean, provider  # noqa: F401
+from test_ask_again import WHOLE, _chunk, _model, _Prices, _said, _Store
 
 from harness import wire_names
 from harness.ledger import MODEL, REGISTRY, Kind
@@ -24,6 +25,9 @@ from harness.ledger.context import LedgerContext, RunStart
 from harness.ledger.writer import LedgerWriter, install
 from harness.plugins import BadRepliesPlugin, LedgerPlugin, RunLimits
 from harness.replies import malformed_call
+
+# Its fixtures: the local provider, and the ledger cleared after each test.
+provider, clean = test_ask_again.provider, test_ask_again.clean
 
 SAVED: list[str] = []
 
