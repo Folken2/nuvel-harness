@@ -719,6 +719,22 @@
   "passed": true,
   "model_calls": 5
  },
+ "arguments that aren't JSON, once | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "arguments that aren't JSON, once | harness": {
+  "passed": true,
+  "model_calls": 5
+ },
+ "arguments that aren't JSON, three times | plain": {
+  "passed": false,
+  "model_calls": 1
+ },
+ "arguments that aren't JSON, three times | harness": {
+  "passed": false,
+  "model_calls": 4
+ },
  "numbers sent as text | plain": {
   "passed": true,
   "model_calls": 4

@@ -96,7 +96,8 @@ gate's answer in place of a call it holds or denies. See [approval](approval.md)
 
 Repairs tool-call arguments the schema settles, holds every call of a reply cut at the
 output limit, and asks the model again after an empty reply or a call written as text (at
-most `asks` times in a run each) or a dropped cut call (once). `notes`
+most `asks` times in a run each), a dropped cut call (once) or a call whose arguments aren't
+JSON (twice running). Each such reply carries its kind under `wire_names.BAD_REPLY`. `notes`
 maps further note kinds to their text, for a product plugin that adds its own note
 (`agent_note.add_note`); a note written for one reply (`CheckpointPlugin`'s review) is
 answered with its text, kept by the id of the call `add_note` made, so a call the model
@@ -355,7 +356,8 @@ under `<namespace>_unavailable_tools`, so a client can warn the person. `registr
 Most plugins add no model call, no network and no storage. The exceptions:
 
 - `BadRepliesPlugin`: at most `asks` extra model calls per run for empty replies, as many for
-  calls written as text, and one for a dropped cut call.
+  calls written as text, one for a dropped cut call, and two running for a call whose
+  arguments aren't JSON.
 - `RunLimits`: one last model call, capped at `last_call_tokens`, when a run reaches its
   ceiling and `last_call_tokens > 0`.
 - `CheckpointPlugin`: on a heavy turn only, up to two advisor calls (plan and review) and

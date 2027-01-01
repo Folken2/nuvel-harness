@@ -15,6 +15,12 @@ figures below are from it, before and after.
 
 ### Fixed
 
+- **A tool call whose arguments aren't JSON no longer ends the run.** ADK reports it as
+  `MALFORMED_FUNCTION_CALL`, an error, at the first one. `BadRepliesPlugin` tells the model
+  what was wrong and asks for the call again, twice running at most; then the error stands.
+- **How often a reply is unusable can be counted.** A cut, empty, malformed or written-out
+  reply carries its kind (`wire_names.BAD_REPLY`), and the ledger keeps it as
+  `details.bad_reply`. A bad reply asked again for with no usage reported is now settled.
 - **A streamed reply that breaks off part-way can be asked for again.** It ended the run with
   half a reply. `harness.routing.AskAgainLiteLlm` takes the place of ADK's `LiteLlm` and asks
   again, as many times as it is told. The new reply's first event carries

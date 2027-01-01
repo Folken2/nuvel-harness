@@ -1,10 +1,11 @@
 # Replies
 
 A model reply can finish and still be unusable: a tool call whose arguments are text where
-the schema wants a number, a reply cut at the output limit halfway through a call, or a reply
-with nothing in it. In plain ADK the first fails the tool, the second can run a call with
-half-written arguments, and the third ends the turn with nothing to show. This package holds
-the logic for all three; `BadRepliesPlugin` applies it (see [plugins](plugins.md)). The one
+the schema wants a number, a reply cut at the output limit halfway through a call, a reply
+with nothing in it, or a call whose arguments aren't JSON. In plain ADK the first fails the
+tool, the second can run a call with half-written arguments, the third ends the turn with
+nothing to show, and the fourth ends it with an error. This package holds the logic for all
+four; `BadRepliesPlugin` applies it (see [plugins](plugins.md)). The one
 name a product imports is `from harness.replies import agent_note`, for `agent_note.add_note`,
 which lets its own plugin send the model a note the same way.
 
@@ -53,6 +54,29 @@ All of this holds once `BadRepliesPlugin` is in the app's plugins.
   times in a run (3 unless set); the empty reply after that ends the turn as it would
   without the harness.
 
+### A tool call whose arguments aren't JSON
+
+- **It is asked for again, and the run doesn't end.** ADK reports such a reply as
+  `MALFORMED_FUNCTION_CALL`, an error that ends the run. The reply gets a note saying what was
+  wrong instead, and the model writes the call again: twice running at most. The reply after
+  that keeps its error and ends the run. A sound reply starts the count again, so a broken
+  call now and then in a long run never ends it.
+- **None of that reply's calls runs**, a good one beside the broken one included: the model is
+  told so, and makes them all again. The reply's text stays; reasoning with nothing after it
+  goes.
+- **The start of the prompt stays as it was**, so a cached prefix holds: the note is the last
+  message of the next request, and no call the model didn't make is in it.
+- **On the run's last call** (`RunLimits`) nothing is asked again and it is no error, since no
+  tool could have run.
+
+### What was wrong is kept
+
+- A reply that was cut, empty, written as text or malformed carries its kind on its metadata,
+  under `wire_names.BAD_REPLY`: `cut_call`, `cut_call_dropped`, `empty_reply`, `written_call`
+  or `malformed_call`. `LedgerPlugin` keeps it with the call, as `details.bad_reply`, so a
+  product can count how often each happens and with which model, retried or not. A repaired
+  argument marks nothing.
+
 ### A tool call written as text
 
 - **It is asked for again.** Now and then a model's own markup for a call
@@ -85,7 +109,8 @@ All of this holds once `BadRepliesPlugin` is in the app's plugins.
 - **A cut reply:** no extra call by itself. The model's next step, which sends the calls
   again, is an ordinary model call.
 - **An empty reply or a call written as text:** one extra model call each time, at most
-  `asks` times in a run per kind. **A dropped call:** one, once per run.
+  `asks` times in a run per kind. **A dropped call:** one, once per run. **A call whose
+  arguments aren't JSON:** one each time, twice running at most.
 - **Storage:** the note call and its answer are saved as events in the session, like any
   tool call. A few run-state keys hold which calls are held and which notes were sent.
 
@@ -137,7 +162,8 @@ Plugin order rules are in [plugins](plugins.md).
 ## Test code that uses it
 
 The harness's own tests are `tests/test_replies.py` (argument repair, the empty and cut
-reply checks) and `tests/test_bad_replies_plugin.py` (the plugin in a real run).
+reply checks), `tests/test_bad_replies_plugin.py` (the plugin in a real run) and
+`tests/test_malformed_calls.py` (broken calls, through ADK's LiteLLM model).
 
 - **A scripted model.** A `BaseLlm` subclass that yields chosen `LlmResponse`s, as in
   `examples/test_assistant.py`, run with ADK's `InMemoryRunner`. To test a cut reply, yield a

@@ -51,6 +51,8 @@ prompts no small model has room for, and is measured as it comes, with no prompt
 | kept warm with no answer, once | fails | finishes |
 | an empty reply, once or three times | fails | finishes |
 | a call cut at the output limit | fails | finishes |
+| a call's arguments aren't JSON, once | fails | finishes |
+| the same, three times running | fails | **fails**, after asking twice |
 | numbers sent as text | finishes | finishes |
 | a call of an undeclared tool dropped, or passed on as text | finishes | finishes |
 | the same, dropped after some words | finishes | **fails** |
