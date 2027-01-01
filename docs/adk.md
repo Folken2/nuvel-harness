@@ -67,9 +67,9 @@ ADK: `ReflectAndRetryToolPlugin`, `ReflectAndRetryModelPlugin`.
 Harness: `routing/retry_policy.py`, `replies/` (argument repair, empty and cut replies), wired by
 `BadRepliesPlugin`.
 
-These complement each other: they fire on different signals. ADK's plugins react to a tool that
-raised, and to a model reply marked as a malformed function call. The harness reacts to a
-request that failed and to a reply that finished but is unusable.
+ADK's tool plugin complements the harness: it reacts to a tool that raised, which the harness
+leaves alone. Use `BadRepliesPlugin` or ADK's model plugin for a malformed function call, not
+both: the first clears the error the second looks for.
 
 What the harness adds:
 
@@ -84,6 +84,10 @@ What the harness adds:
 - Tool-call arguments are repaired where the tool's JSON schema leaves one reading: a number or
   flag sent as text, an object or list sent as JSON text, `{}` for an optional field. Every
   repair is logged, without the values.
+- After a malformed function call the model is asked again with a note the provider sees as user
+  text. ADK's model plugin answers through a reserved tool: its call and its result stay in the
+  session and go to the provider, under a name the request never declared, and a model that
+  then calls it is corrected for it.
 - An empty reply, or a tool call written out as text, gets a note asking the model again, a
   few times in a run at most. A reply cut off at the
   output limit has its tool calls refused instead of run with half-written arguments.

@@ -272,11 +272,13 @@ def finish(
     web_searches: object = None,
     output_count: Optional[int] = None,
     units: Optional[Units] = None,
+    bad_reply: object = None,
 ) -> None:
     """Settles the open operation with the call's final response, and records the
     hosted web searches the provider ran inside it. ``output_count`` is the
     images an image generation returned. ``units`` are what a unit-priced call billed,
-    such as its pictures, for a model whose rates price by unit."""
+    such as its pictures, for a model whose rates price by unit. ``bad_reply`` is what made
+    the reply unusable, by its kind (``plugins/bad_replies.py``)."""
     if (active := _active()) is None or active[0].open_operation is None:
         return
     run, writer = active
@@ -315,6 +317,7 @@ def finish(
             error_message=None,
             output_count=output_count,
             prompt_parts=prompt_parts,
+            bad_reply=bad_reply if isinstance(bad_reply, str) else None,
         )
 
     # Every settled call moves the person's meters, so each one is announced.

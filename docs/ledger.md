@@ -55,7 +55,8 @@ source, the four-way split, the per-bucket token cost and a snapshot of the rate
 `usage` (every token bucket), `provider_usage` (the provider's raw counters, filtered),
 `provider_response_id`, `router`, `model_not_reported`, `billing_units`, `output_count`,
 `list_cost_usd`, `prompt_parts` (what the prompt was made of, in characters, with
-`PromptPartsPlugin`), `error_code` and `error_message`.
+`PromptPartsPlugin`), `bad_reply` (what made the reply unusable, with `BadRepliesPlugin`:
+[replies](replies.md)), `error_code` and `error_message`.
 
 `store.settle` must settle a row at most once and return its stored cost, or `None` when there
 was nothing to settle. The stale sweep relies on this: when a run and the sweep settle the same

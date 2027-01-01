@@ -218,6 +218,7 @@ the one built from `artifact_uri`. In the agent, use `LlmAgentWithoutIdentity` w
 | | `ROUTED_MODEL` | Event metadata key: the model that served the call. Clients and the ledger read it. |
 | | `RESPONSE_ID` | Event metadata key the ledger reads: the call's response id. |
 | | `WEB_SEARCHES` | Event metadata key the ledger reads: the web searches a call made. |
+| | `BAD_REPLY` | Event metadata key the ledger reads: what made a finished reply unusable ([replies](replies.md)). |
 | | `TASK_MARK` | State key that marks a background task's session. |
 | `run_state` | `ALL` | Every `temp:` state key the harness keeps for itself. |
 | `agent_without_identity` | `LlmAgentWithoutIdentity` | An `LlmAgent` without ADK's identity step. |

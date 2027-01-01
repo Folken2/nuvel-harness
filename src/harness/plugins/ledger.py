@@ -62,15 +62,18 @@ class LedgerPlugin(BasePlugin):
     async def after_model_callback(
         self, *, callback_context: CallbackContext, llm_response: LlmResponse
     ) -> Optional[LlmResponse]:
-        if llm_response.partial or not (llm_response.usage_metadata or llm_response.error_code):
-            return None
         metadata = llm_response.custom_metadata or {}
+        bad_reply = metadata.get(wire_names.BAD_REPLY)
+        # A bad reply the model is asked again after has lost its error: it ends the call too.
+        if llm_response.partial or not (llm_response.usage_metadata or llm_response.error_code or bad_reply):
+            return None
         meter.finish(
             llm_response,
             reported_cost=metadata.get(wire_names.COST_USD),
             routed_model=metadata.get(wire_names.ROUTED_MODEL),
             response_id=metadata.get(wire_names.RESPONSE_ID),
             web_searches=metadata.get(wire_names.WEB_SEARCHES),
+            bad_reply=bad_reply,
         )
         return None
 

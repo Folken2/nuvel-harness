@@ -91,6 +91,13 @@ def _breaks_off(asked: Asked) -> Any:
     return streamed([chunk({"role": "assistant", "content": "Let me look"}), chunk({"tool_calls": [half]})], broken=True)
 
 
+def _not_json(asked: Asked) -> Any:
+    """Some words, then a call that ends as a whole one does, with arguments that don't parse."""
+    call = asked.reply.calls[0]
+    broken = {"index": 0, "id": "broken", "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)[:-1] + ', "note": "the "late" ones"'}}
+    return streamed([chunk({"role": "assistant", "content": "Let me look"}), chunk({"tool_calls": [broken]}), chunk({}, "tool_calls", _USAGE), b"data: [DONE]\n\n"])
+
+
 def _half_a_call(asked: Asked) -> Any:
     call = asked.reply.calls[0]
     cut = {"index": 0, "id": "cut", "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)[:-3]}}
@@ -135,6 +142,8 @@ CASES = (
     Case("an empty reply, once", _first(1, _empty)),
     Case("an empty reply, three times", _first(3, _empty)),
     Case("a call cut at the output limit", _first(1, _half_a_call)),
+    Case("arguments that aren't JSON, once", _first(1, _not_json)),
+    Case("arguments that aren't JSON, three times", _first(3, _not_json)),
     Case("numbers sent as text", _first(1, _numbers_as_text)),
     Case("a call of an undeclared tool dropped", _undeclared(lambda calls: Reply()), own_names=True),
     Case("... or passed on as text", _undeclared(_as_markup), own_names=True),

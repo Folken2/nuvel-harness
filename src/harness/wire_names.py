@@ -18,6 +18,7 @@ from typing import Optional
 # ``from harness.wire_names import PAUSED`` works once the namespace is said.
 __all__ = [
     "ANSWER_RESTARTED",
+    "BAD_REPLY",
     "CITATIONS",
     "COST_USD",
     "INTERRUPTED",
@@ -54,6 +55,9 @@ _NAMES: dict[str, tuple[str, str]] = {
     # On the first event of a reply asked for again after it broke off part-way: the
     # partial events since the last whole one are void (routing/ask_again.py).
     "ANSWER_RESTARTED": (_METADATA, "answer_restarted"),
+    # On a reply that came whole and couldn't be used: what was wrong with it, by the kinds in
+    # replies/. The ledger keeps it with the call (plugins/bad_replies.py).
+    "BAD_REPLY": (_METADATA, "bad_reply"),
     # On the event after a connected app was skipped (plugins/unavailable.py).
     "UNAVAILABLE_TOOLS": (_METADATA, "unavailable_tools"),
     # On the event a run paused at its ceiling ends with (runs/ceiling.py).

@@ -10,9 +10,14 @@ logs after this plugin see the reply that stands:
   asked about and none is recorded as run (``replies/cut_reply.py``). When ADK dropped
   the cut call for its broken arguments, the reply gets a note instead, once per run,
   and a stream's text sent ahead of the dropped call stands, not an error;
+- a reply with a call whose arguments aren't JSON gets a note, twice running at most
+  (``replies/malformed_call.py``);
 - an empty reply gets a note (``replies/empty_reply.py``), and so does a tool call written
   out as text, which loses its markup (``replies/written_call.py``): a few times in a run
   at most.
+
+Each of these replies but a repaired one carries what was wrong with it on its metadata
+(``wire_names.BAD_REPLY``), which the ledger keeps, so how often it happens can be counted.
 
 A note is a call of the agent's own that this plugin answers, so the loop goes on; before
 each model call the request is rewritten so the provider sees the note as user text and
@@ -46,7 +51,7 @@ from google.genai import types
 
 from .. import run_state, wire_names
 from ..call_memory import CallMemory
-from ..replies import agent_note, cut_reply, empty_reply, written_call
+from ..replies import agent_note, cut_reply, empty_reply, malformed_call, written_call
 from ..replies.argument_repair import declared_schema, repair_arguments
 
 logger = logging.getLogger(__name__)
@@ -54,8 +59,15 @@ logger = logging.getLogger(__name__)
 _NOTES = {
     empty_reply.KIND: empty_reply.NOTE,
     cut_reply.DROPPED_KIND: cut_reply.DROPPED_NOTE,
+    malformed_call.KIND: malformed_call.NOTE,
     written_call.KIND: written_call.NOTE,
 }
+
+# What a reply cut at the output limit with its calls whole enough to hold is marked with;
+# the other kinds are their notes'.
+_CUT = "cut_call"
+# How often running the model is asked again for a call whose arguments were broken.
+_MALFORMED_ASKS = 2
 
 
 @dataclass
@@ -119,9 +131,11 @@ class BadRepliesPlugin(BasePlugin):
             return None
         going = self._calls.of(callback_context)
         call_streamed = going is not None and going.streamed_call
+        last_call = wire_names.PAUSED in (llm_response.custom_metadata or {})
         self._repair(going.tools if going is not None else [], llm_response)
         calls = cut_reply.cut_calls(llm_response)
         if calls:
+            _mark(llm_response, _CUT)
             held = cut_reply.held_ids(calls)
             callback_context.state[run_state.CUT_CALLS] = [
                 *(callback_context.state.get(run_state.CUT_CALLS) or []),
@@ -139,19 +153,39 @@ class BadRepliesPlugin(BasePlugin):
             # follows keeps its own limit error, the turn ends there, and the text stands
             # as the answer so far instead of the turn failing twice.
             cut_reply.clear_limit_error(llm_response)
+            _mark(llm_response, cut_reply.DROPPED_KIND)
         elif cut_reply.dropped_call(llm_response, call_streamed):
+            _mark(llm_response, cut_reply.DROPPED_KIND)
             if self._may_ask(callback_context, cut_reply.DROPPED_KIND, 1):
                 cut_reply.clear_limit_error(llm_response)
                 agent_note.add_note(llm_response, cut_reply.DROPPED_KIND)
                 logger.warning("reply cut at the output limit, its call dropped: the model is told once")
+        elif malformed_call.is_malformed(llm_response):
+            _mark(llm_response, malformed_call.KIND)
+            if last_call:
+                # No tool may run any more, so a call that couldn't is no error either.
+                malformed_call.clear_error(llm_response)
+            elif self._may_ask(callback_context, malformed_call.KIND, _MALFORMED_ASKS):
+                malformed_call.drop_calls(llm_response)
+                malformed_call.clear_error(llm_response)
+                agent_note.add_note(llm_response, malformed_call.KIND)
+                logger.warning("a tool call's arguments are not JSON: the model is asked for it again")
+        elif not last_call and malformed_call.text_before(llm_response, call_streamed):
+            # Its stream's usage comes with this text, so the ledger settles the call here.
+            _mark(llm_response, malformed_call.KIND)
+            malformed_call.drop_reasoning_alone(llm_response)
         elif empty_reply.is_empty(llm_response):
+            _mark(llm_response, empty_reply.KIND)
             if self._may_ask(callback_context, empty_reply.KIND, self._asks):
                 agent_note.add_note(llm_response, empty_reply.KIND)
                 logger.warning("empty reply: the model is asked again")
         elif written_call.take_out(llm_response):
+            _mark(llm_response, written_call.KIND)
             if self._may_ask(callback_context, written_call.KIND, self._asks):
                 agent_note.add_note(llm_response, written_call.KIND)
                 logger.warning("a tool call written as text: the model is asked for the call again")
+        else:
+            self._sound(callback_context)
         return None
 
     @staticmethod
@@ -162,6 +196,14 @@ class BadRepliesPlugin(BasePlugin):
             return False
         callback_context.state[run_state.NOTES_SENT] = [*sent, kind]
         return True
+
+    @staticmethod
+    def _sound(callback_context: CallbackContext) -> None:
+        """A reply with nothing wrong: broken calls are counted from here again, so one now
+        and then in a long run never ends it."""
+        sent = list(callback_context.state.get(run_state.NOTES_SENT) or [])
+        if malformed_call.KIND in sent:
+            callback_context.state[run_state.NOTES_SENT] = [kind for kind in sent if kind != malformed_call.KIND]
 
     async def before_tool_callback(
         self, *, tool: BaseTool, tool_args: dict[str, Any], tool_context: ToolContext
@@ -193,3 +235,7 @@ class BadRepliesPlugin(BasePlugin):
                 call.args = repaired
                 # Where and what, never the values: they can be the person's data.
                 logger.info("repaired %s arguments: %s", call.name, "; ".join(map(str, repairs)))
+
+
+def _mark(llm_response: LlmResponse, kind: str) -> None:
+    llm_response.custom_metadata = {**(llm_response.custom_metadata or {}), wire_names.BAD_REPLY: kind}
